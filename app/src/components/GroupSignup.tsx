@@ -13,6 +13,7 @@ import {
   GROUP_SIGNUP_TITLE_MAX,
   type GroupPostDto,
   type GroupSignupDto,
+  type HouseholdMemberDto,
   type SignupNoteMode,
   type SignupTemplate,
 } from "@shared";
@@ -32,6 +33,7 @@ import {
   templateSpec,
   type DraftSlot,
 } from "../lib/signups";
+import { WhoPicker, type WhoChoice } from "./AnswerForOthers";
 import { EventQrModal } from "./EventQrModal";
 import { LinkifiedText } from "./LinkifiedText";
 import { Link } from "./nav";
@@ -757,8 +759,14 @@ export interface EntryView {
   name: string | null;
   personId: string | null;
   isMine: boolean;
+  /** Someone in the caller's family. */
+  isFamily?: boolean;
+  /** May open it to change: yours, your family's, or anyone's for the organizer. */
+  canEdit: boolean;
   canRemove: boolean;
   email?: string | null;
+  /** Who signed this person up, when somebody else did. */
+  signedUpByName?: string | null;
 }
 
 export interface SlotView {
@@ -787,6 +795,19 @@ export interface EntryInput {
   writeIn?: string;
   quantity: number;
   note: string | null;
+  /** Whom it is for, when not the caller. */
+  personId?: string;
+}
+
+/**
+ * Whom the caller may sign up besides themselves -- the member card only; the
+ * public page signs up only the person filling it in.
+ */
+export interface SignupActors {
+  selfPersonId: string | null;
+  household: HouseholdMemberDto[];
+  /** The organizer and admins: anyone in the parish. */
+  canPickAnyone: boolean;
 }
 
 type Editing =
@@ -844,7 +865,11 @@ function TakenSpot({ entry, onOpen }: { entry: EntryView; onOpen: (() => void) |
     <CheckIcon />
   );
   const tone = entry.name ? avatarTone(entry.personId ?? entry.id) : "bg-accent/20 text-accent";
-  const ring = entry.isMine ? "ring-2 ring-primary ring-offset-2 ring-offset-surface" : "";
+  const ring = entry.isMine
+    ? "ring-2 ring-primary ring-offset-2 ring-offset-surface"
+    : entry.isFamily
+      ? "ring-2 ring-primary/35 ring-offset-2 ring-offset-surface"
+      : "";
   const badge = entry.quantity > 1 && (
     <span className="absolute -right-2.5 -bottom-1.5 rounded-full border border-surface bg-ink px-1 text-[10px] font-bold leading-4 text-white tabular-nums">
       ×{entry.quantity}
@@ -855,7 +880,9 @@ function TakenSpot({ entry, onOpen }: { entry: EntryView; onOpen: (() => void) |
     <button
       type="button"
       title={`${label} -- tap to change`}
-      aria-label={`Change your sign-up${entry.note ? `: ${entry.note}` : ""}`}
+      aria-label={`Change ${entry.isMine ? "your" : `${entry.name ?? "this"}'s`} sign-up${
+        entry.note ? `: ${entry.note}` : ""
+      }`}
       onClick={onOpen}
       className={`${className} transition hover:scale-105`}
     >
@@ -995,6 +1022,7 @@ function ClaimTicket({
   busy,
   extra,
   heading,
+  actors,
   onSubmit,
   onCancel,
 }: {
@@ -1005,9 +1033,21 @@ function ClaimTicket({
   busy: boolean;
   extra?: ReactNode;
   heading: string;
-  onSubmit: (input: { writeIn?: string; quantity: number; note: string | null }) => void;
+  /** Set on a new entry when the caller may sign up somebody else too. */
+  actors?: SignupActors;
+  onSubmit: (input: {
+    writeIn?: string;
+    quantity: number;
+    note: string | null;
+    personId?: string;
+  }) => void;
   onCancel: () => void;
 }) {
+  const taken = new Set(
+    (slot?.entries ?? []).map((e) => e.personId).filter((id): id is string => id !== null)
+  );
+  const [who, setWho] = useState<WhoChoice>(() => defaultWho(actors, taken));
+  const askWho = actors !== undefined && (actors.household.length > 0 || actors.canPickAnyone);
   const [label, setLabel] = useState(writeIn && slot ? (slot.label ?? "") : "");
   const [quantity, setQuantity] = useState(String(entry?.quantity ?? 1));
   const [note, setNote] = useState(entry?.note ?? "");
@@ -1022,6 +1062,7 @@ function ClaimTicket({
   const noteRequired = view.noteMode === "REQUIRED";
   const qty = Math.floor(Number(quantity));
   const valid =
+    (!askWho || who !== null) &&
     (!writeIn || label.trim() !== "") &&
     (!askQuantity || (qty >= 1 && (room === null || qty <= room))) &&
     (!askNote || !noteRequired || note.trim() !== "");
@@ -1033,6 +1074,7 @@ function ClaimTicket({
       : count > 1
         ? `Claim ${count} spots`
         : "Claim spot";
+  const forName = askWho && who && who.personId !== null ? who.name : null;
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -1041,6 +1083,7 @@ function ClaimTicket({
       ...(writeIn ? { writeIn: label.trim() } : {}),
       quantity: askQuantity ? qty : (entry?.quantity ?? 1),
       note: askNote ? note.trim() || null : null,
+      ...(askWho && who?.personId ? { personId: who.personId } : {}),
     });
   }
 
@@ -1061,6 +1104,16 @@ function ClaimTicket({
       </div>
       <div className="ticket-tear space-y-3 pt-3 pb-3">
         {extra}
+        {askWho && (
+          <WhoPicker
+            selfPersonId={actors.selfPersonId}
+            household={actors.household}
+            canPickAnyone={actors.canPickAnyone}
+            takenPersonIds={taken}
+            value={who}
+            onChange={setWho}
+          />
+        )}
         {writeIn && (
           <Field label="What are you bringing?">
             <input
@@ -1093,7 +1146,7 @@ function ClaimTicket({
             />
           )}
           <Button type="submit" disabled={!valid || busy} className="!rounded-full">
-            {busy ? "Saving…" : submitLabel}
+            {busy ? "Saving…" : forName ? `${submitLabel} for ${forName}` : submitLabel}
           </Button>
           <Button variant="ghost" onClick={onCancel} disabled={busy}>
             Cancel
@@ -1102,6 +1155,15 @@ function ClaimTicket({
       </div>
     </form>
   );
+}
+
+/** You, if you're not in this slot yet; else the first of your family who isn't. */
+function defaultWho(actors: SignupActors | undefined, taken: Set<string>): WhoChoice {
+  if (!actors) return { personId: null, name: "Me" };
+  if (actors.selfPersonId && !taken.has(actors.selfPersonId)) return { personId: null, name: "Me" };
+  const free = actors.household.find((h) => !taken.has(h.personId));
+  if (free) return { personId: free.personId, name: free.name.split(/\s+/)[0] ?? free.name };
+  return null;
 }
 
 function ProgressBar({ taken, capacity }: { taken: number; capacity: number }) {
@@ -1161,9 +1223,12 @@ function EntryLine({
         {entry.note && (who ? <> — {entry.note}</> : entry.note)}
         {entry.quantity > 1 && <span className="text-ink-muted"> ×{entry.quantity}</span>}
         {entry.email && <span className="text-ink-muted"> · {entry.email}</span>}
+        {entry.signedUpByName && (
+          <span className="text-xs text-ink-muted"> · added by {entry.signedUpByName}</span>
+        )}
       </span>
       <span className="ml-auto flex gap-1">
-        {entry.isMine && canChange && (
+        {entry.canEdit && canChange && (
           <button
             type="button"
             className={`${small} text-accent`}
@@ -1173,7 +1238,7 @@ function EntryLine({
             Change
           </button>
         )}
-        {entry.canRemove && (entry.isMine ? canChange : true) && (
+        {entry.canRemove && (entry.isMine || entry.isFamily ? canChange : true) && (
           <button
             type="button"
             className={`${small} text-ink-muted hover:text-primary`}
@@ -1204,12 +1269,15 @@ export function SignupSlots({
   busy,
   error,
   formExtra,
+  actors,
   onCreate,
   onUpdate,
   onRemove,
 }: {
   view: SignupView;
   canSignUp: boolean;
+  /** Whom else the caller may sign up -- the member card only. */
+  actors?: SignupActors;
   linkPeople: boolean;
   busy: boolean;
   error: string | null;
@@ -1237,10 +1305,16 @@ export function SignupSlots({
   function slotRow(slot: SlotView): ReactNode {
     const left = spotsLeft(slot);
     const mine = slot.entries.find((e) => e.isMine);
+    // Room for one more of the people you may sign up: you, your family, or
+    // -- for the organizer -- anyone at all.
+    const someoneFree =
+      !mine ||
+      actors?.canPickAnyone === true ||
+      (actors?.household ?? []).some((h) => !slot.entries.some((e) => e.personId === h.personId));
     const fullTitle = general ? "Who's bringing what" : slotTitle(slot);
     // With a date tile, the tile says the date; the heading is just the name.
     const heading = slot.date ? slot.label : fullTitle;
-    const claimable = canSignUp && !slot.closed && !mine && left !== 0 && !slot.isWriteIn;
+    const claimable = canSignUp && !slot.closed && someoneFree && left !== 0 && !slot.isWriteIn;
     const claimOpen = editing?.kind === "slot" && editing.slotId === slot.id;
     const claim = claimable ? () => setEditing({ kind: "slot", slotId: slot.id }) : null;
     const claimLabel = `Sign up${fullTitle ? ` for ${fullTitle}` : ""}`;
@@ -1253,7 +1327,9 @@ export function SignupSlots({
         ? 1
         : 0;
     // Lines only where they add something: a name, a note, or your own buttons.
-    const lines = slot.entries.filter((e) => e.name || e.note || e.isMine || e.canRemove);
+    const lines = slot.entries.filter(
+      (e) => e.name || e.note || e.isMine || e.canEdit || e.canRemove
+    );
     // A one-person slot (a meal-train day, a flower Sunday) says who beside the
     // avatar rather than on a line of its own, so the row stays one tile tall.
     const inline = slot.entries.length === 1 && lines.length === 1 && openCount === 0;
@@ -1313,7 +1389,7 @@ export function SignupSlots({
                 key={entry.id}
                 entry={entry}
                 onOpen={
-                  entry.isMine && !slot.closed
+                  entry.canEdit && !slot.closed
                     ? () => setEditing({ kind: "entry", entryId: entry.id })
                     : null
                 }
@@ -1353,7 +1429,9 @@ export function SignupSlots({
               entry={editingEntry}
               writeIn={slot.isWriteIn}
               busy={busy}
-              heading={`Your sign-up · ${fullTitle ?? "Change"}`}
+              heading={`${
+                editingEntry.isMine ? "Your" : `${editingEntry.name ?? "Their"}'s`
+              } sign-up · ${fullTitle ?? "Change"}`}
               onCancel={() => setEditing(null)}
               onSubmit={(input) => run(onUpdate(editingEntry.id, input))}
             />
@@ -1366,6 +1444,7 @@ export function SignupSlots({
               writeIn={false}
               busy={busy}
               extra={formExtra}
+              actors={actors}
               heading={fullTitle ?? "Sign up"}
               onCancel={() => setEditing(null)}
               onSubmit={(input) => run(onCreate({ ...input, slotId: slot.id }))}
@@ -1399,6 +1478,7 @@ export function SignupSlots({
               writeIn
               busy={busy}
               extra={formExtra}
+              actors={actors}
               heading="Bring something else"
               onCancel={() => setEditing(null)}
               onSubmit={(input) => run(onCreate(input))}
@@ -1509,8 +1589,11 @@ function memberView(signup: GroupSignupDto): SignupView {
         name: e.name,
         personId: e.personId,
         isMine: e.isMine,
+        isFamily: e.isFamily,
+        canEdit: e.canEdit,
         canRemove: e.canRemove,
         email: e.email,
+        signedUpByName: e.signedUpByName,
       })),
     })),
   };
@@ -1575,6 +1658,12 @@ export function SignupBlock({
   });
   const spec = templateSpec(signup.template);
   const count = signedUpCount(signup);
+  const { me } = useMe();
+  const actors: SignupActors = {
+    selfPersonId: me?.person?.id ?? null,
+    household: signup.household ?? [],
+    canPickAnyone: signup.canManage,
+  };
 
   return (
     <div
@@ -1638,7 +1727,8 @@ export function SignupBlock({
 
         <SignupSlots
           view={memberView(signup)}
-          canSignUp={canSignUp}
+          canSignUp={canSignUp || signup.canManage}
+          actors={actors}
           linkPeople
           busy={write.isPending}
           error={write.error instanceof Error ? write.error.message : null}

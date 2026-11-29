@@ -31,6 +31,8 @@ import {
   GROUP_COLUMNS,
   unseenGroupActivitySql,
   loadGroupEventRsvps,
+  assertCanAnswerFor,
+  resolveAnswerFor,
   loadGroupMembers,
   loadGroupRow,
   loadMembership,
@@ -1658,6 +1660,11 @@ routes.post("/:id/posts/:postId/restore", async (c) => {
   return c.json(toGroupPostDto(updated!, access, caller.personId));
 });
 
+/**
+ * Answering an event -- for yourself, or, with `personId`, for someone else:
+ * anyone may answer for their own family, and the event's author, a group
+ * admin or a parish admin for anyone in the parish (see resolveAnswerFor).
+ */
 routes.put("/:id/posts/:postId/rsvp", async (c) => {
   const caller = c.get("caller");
   const db = c.get("db");
@@ -1676,25 +1683,39 @@ routes.put("/:id/posts/:postId/rsvp", async (c) => {
   // but nobody can RSVP to it any more.
   if (row.deleted_at) throw new HTTPException(409, { message: "That event was cancelled" });
 
+  const personId = await resolveAnswerFor(
+    db,
+    caller,
+    organizationId,
+    payload.personId,
+    canManagePublicRsvps(row, access, caller.personId)
+  );
+
   await db.query(
-    `insert into group_event_rsvps (post_id, app_user_id, response, guest_count)
-     values ($1, $2, $3, $4)
-     on conflict (post_id, app_user_id) do update
-       set response = excluded.response, guest_count = excluded.guest_count, updated_at = now()`,
-    [postId, caller.appUserId, payload.response, payload.guestCount]
+    `insert into group_event_rsvps (post_id, person_id, responded_by_app_user_id, response, guest_count)
+     values ($1, $2, $3, $4, $5)
+     on conflict (post_id, person_id) do update
+       set response = excluded.response, guest_count = excluded.guest_count,
+           responded_by_app_user_id = excluded.responded_by_app_user_id, updated_at = now()`,
+    [postId, personId, caller.appUserId, payload.response, payload.guestCount]
   );
 
   const updated = await loadGroupPostRow(db, caller.appUserId, postId, id);
   return c.json(toGroupPostDto(updated!, access, caller.personId));
 });
 
-/** Taking back your own RSVP. Having none already is fine -- the end state is the same. */
+/**
+ * Taking back an RSVP -- your own, or with `?personId=` someone you may answer
+ * for. Having none already is fine -- the end state is the same.
+ */
 routes.delete("/:id/posts/:postId/rsvp", async (c) => {
   const caller = c.get("caller");
   const db = c.get("db");
   const organizationId = requireOrganizationId(c);
   const id = uuidSchema.parse(c.req.param("id"));
   const postId = uuidSchema.parse(c.req.param("postId"));
+  const requested = c.req.query("personId");
+  const forPersonId = requested ? uuidSchema.parse(requested) : undefined;
 
   const group = await loadGroupRow(db, id, organizationId);
   const access = await loadAccess(db, caller, group);
@@ -1704,9 +1725,17 @@ routes.delete("/:id/posts/:postId/rsvp", async (c) => {
   if (row?.kind !== "EVENT") throw new HTTPException(404, { message: "Event not found" });
   if (row.deleted_at) throw new HTTPException(409, { message: "That event was cancelled" });
 
-  await db.query("delete from group_event_rsvps where post_id = $1 and app_user_id = $2", [
+  const personId = await resolveAnswerFor(
+    db,
+    caller,
+    organizationId,
+    forPersonId,
+    canManagePublicRsvps(row, access, caller.personId)
+  );
+
+  await db.query("delete from group_event_rsvps where post_id = $1 and person_id = $2", [
     postId,
-    caller.appUserId,
+    personId,
   ]);
 
   const updated = await loadGroupPostRow(db, caller.appUserId, postId, id);
@@ -1878,7 +1907,18 @@ async function signupEntryContext(c: Context<AppEnv>) {
   if (row.deleted_at) throw new HTTPException(409, { message: "That sign-up was deleted" });
   const canManage =
     (caller.personId !== null && row.author_person_id === caller.personId) || access.canModerate;
-  return { caller, db, id, postId, access, canManage };
+  return { caller, db, id, postId, organizationId, group, access, canManage };
+}
+
+/**
+ * Whether the caller may write entries at all: anyone who can react, or -- so
+ * a parish admin looking in can still fill in a sign-up for someone -- anyone
+ * who can manage it, as long as the group is not archived.
+ */
+function assertCanWriteEntries(ctx: Awaited<ReturnType<typeof signupEntryContext>>): void {
+  if (ctx.access.canReact) return;
+  if (ctx.canManage && !ctx.group.archived_at) return;
+  assertCanReact(ctx.access);
 }
 
 async function signupResponse(
@@ -1891,29 +1931,42 @@ async function signupResponse(
 
 routes.post("/:id/posts/:postId/signup/entries", async (c) => {
   const ctx = await signupEntryContext(c);
-  assertCanReact(ctx.access);
+  assertCanWriteEntries(ctx);
   const payload = signupEntryCreateSchema.parse(await c.req.json());
+  const personId = await resolveAnswerFor(
+    ctx.db,
+    ctx.caller,
+    ctx.organizationId,
+    payload.personId,
+    ctx.canManage
+  );
 
   await ctx.db.transaction(async (tx) => {
     const signup = await lockSignup(tx, ctx.postId);
-    await createSignupEntry(tx, signup, payload, { appUserId: ctx.caller.appUserId });
+    await createSignupEntry(tx, signup, payload, {
+      personId,
+      signedUpByAppUserId: ctx.caller.appUserId,
+    });
   });
   return signupResponse(c, ctx);
 });
 
 routes.patch("/:id/posts/:postId/signup/entries/:entryId", async (c) => {
   const ctx = await signupEntryContext(c);
-  assertCanReact(ctx.access);
+  assertCanWriteEntries(ctx);
   const entryId = uuidSchema.parse(c.req.param("entryId"));
   const payload = signupEntryUpdateSchema.parse(await c.req.json());
 
   await ctx.db.transaction(async (tx) => {
     const signup = await lockSignup(tx, ctx.postId);
     const entry = await loadEntry(tx, ctx.postId, entryId);
-    // Only your own: the organizer can remove an entry, never rewrite it.
-    if (entry.app_user_id !== ctx.caller.appUserId) {
-      throw new HTTPException(403, { message: "You can only change your own sign-up" });
+    // Whoever could have signed this person up may change it: themselves,
+    // their family, or the organizer. A stranger's public entry is changed
+    // only through its own edit link.
+    if (entry.person_id === null) {
+      throw new HTTPException(403, { message: "That entry can only be changed from its own link" });
     }
+    await assertCanAnswerFor(tx, ctx.caller, ctx.organizationId, entry.person_id, ctx.canManage);
     await updateSignupEntry(tx, signup, entry, payload);
   });
   return signupResponse(c, ctx);
@@ -1931,15 +1984,25 @@ routes.delete("/:id/posts/:postId/signup/entries/:entryId", async (c) => {
   await ctx.db.transaction(async (tx) => {
     const signup = await lockSignup(tx, ctx.postId);
     const entry = await loadEntry(tx, ctx.postId, entryId);
-    const isMine = entry.app_user_id === ctx.caller.appUserId;
-    if (!isMine && !ctx.canManage) {
+    const isMine = entry.person_id !== null && entry.person_id === ctx.caller.personId;
+    const isFamily =
+      !isMine &&
+      entry.person_id !== null &&
+      ctx.caller.familyId !== null &&
+      (await one(
+        tx,
+        "select 1 from persons where id = $1 and family_id = $2 and deleted_at is null",
+        [entry.person_id, ctx.caller.familyId]
+      )) !== null;
+    if (!isMine && !isFamily && !ctx.canManage) {
       throw new HTTPException(403, { message: "Only the organizer can remove that" });
     }
-    if (isMine && !ctx.canManage && signup.closed) {
+    if (!ctx.canManage && signup.closed) {
       throw new HTTPException(409, { message: "This sign-up is closed" });
     }
     await deleteSignupEntry(tx, entry);
-    if (!isMine) {
+    // Somebody else's entry, taken off by the organizer: on the record.
+    if (!isMine && !isFamily) {
       await audit(tx, ctx.caller, {
         action: "group.signupEntry.delete",
         entityType: "groupPost",

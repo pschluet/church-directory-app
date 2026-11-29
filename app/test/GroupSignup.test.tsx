@@ -42,6 +42,7 @@ function signup(overrides: Partial<GroupSignupDto> = {}): GroupSignupDto {
     closesOn: null,
     closed: false,
     canManage: false,
+    household: [],
     slots: [
       {
         id: "main",
@@ -60,8 +61,11 @@ function signup(overrides: Partial<GroupSignupDto> = {}): GroupSignupDto {
             note: "Lasagna",
             isPublic: false,
             isMine: false,
+            isFamily: false,
             email: null,
+            canEdit: false,
             canRemove: false,
+            signedUpByName: null,
           },
         ],
       },
@@ -127,6 +131,38 @@ describe("SignupBlock", () => {
     await userEvent.click(screen.getByRole("button", { name: "Sign up for Main dish" }));
     expect(screen.getByLabelText("How many")).toBeInTheDocument();
     expect(screen.getByText("3 spots left")).toBeInTheDocument();
+  });
+
+  it("signs up a family member, naming them on the button, and lets you change their entry", async () => {
+    renderBlock(
+      signup({
+        household: [{ personId: "person-kid", name: "Kit Lee", thumbUrl: null }],
+      })
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Sign up for Dessert" }));
+    // The caller has no person record in this mock, so the first free family member is picked.
+    const who = screen.getByRole("radiogroup", { name: "Who's this for?" });
+    expect(within(who).getByRole("radio", { name: /Kit/ })).toHaveAttribute("aria-checked", "true");
+    await userEvent.type(screen.getByLabelText("What are you bringing?"), "Pie");
+    await userEvent.click(screen.getByRole("button", { name: "Claim spot for Kit" }));
+    expect(apiMock).toHaveBeenCalledWith("/groups/g1/posts/p1/signup/entries", {
+      method: "POST",
+      body: { slotId: "dessert", quantity: 1, note: "Pie", personId: "person-kid" },
+    });
+  });
+
+  it("shows who added a family member's entry and offers to change it", () => {
+    const value = signup();
+    value.slots[0]!.entries[0] = {
+      ...value.slots[0]!.entries[0]!,
+      isFamily: true,
+      canEdit: true,
+      canRemove: true,
+      signedUpByName: "Ann Lee",
+    };
+    renderBlock(value);
+    expect(screen.getByText(/added by Ann Lee/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Change" })).toBeInTheDocument();
   });
 
   it("asks for no note when the organizer wants none", async () => {
@@ -281,6 +317,7 @@ describe("spots", () => {
               name: null,
               personId: null,
               isMine: false,
+              canEdit: false,
               canRemove: false,
             },
           ],

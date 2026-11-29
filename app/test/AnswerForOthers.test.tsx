@@ -1,0 +1,103 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { GroupPostDto, MeDto } from "@shared";
+import { HouseholdRsvpStrip } from "../src/components/AnswerForOthers";
+import { renderWithProviders } from "./utils";
+
+const apiMock = vi.fn();
+vi.mock("../src/lib/api", async () => {
+  const actual = await vi.importActual<typeof import("../src/lib/api")>("../src/lib/api");
+  return { ...actual, api: (...args: unknown[]) => apiMock(...args) };
+});
+vi.mock("../src/context/MeContext", () => ({
+  useMe: () => ({
+    me: { person: { id: "person-me" } } as unknown as MeDto,
+    isAdmin: false,
+    organizationId: "org-1",
+    maps: null,
+  }),
+}));
+
+type EventDto = NonNullable<GroupPostDto["event"]>;
+
+function event(overrides: Partial<EventDto> = {}): EventDto {
+  return {
+    title: "Parish Picnic",
+    description: null,
+    eventDate: "2099-06-01",
+    startTime: null,
+    endTime: null,
+    location: null,
+    rsvpCounts: { yes: 1, no: 0, maybe: 0, publicAttending: 0 },
+    myRsvp: null,
+    shareToken: "01JSHARETOKEN0000000000000",
+    publicRsvpEnabled: false,
+    household: [
+      {
+        personId: "person-kit",
+        name: "Kit Lee",
+        thumbUrl: null,
+        rsvp: { response: "YES", guestCount: 0 },
+      },
+      { personId: "person-sal", name: "Sal Lee", thumbUrl: null, rsvp: null },
+    ],
+    canRsvpForAnyone: false,
+    ...overrides,
+  };
+}
+
+function renderStrip(value: EventDto) {
+  const onChanged = vi.fn().mockResolvedValue(undefined);
+  renderWithProviders(
+    <HouseholdRsvpStrip event={value} groupId="g1" postId="p1" onChanged={onChanged} />
+  );
+  return { onChanged };
+}
+
+describe("HouseholdRsvpStrip", () => {
+  beforeEach(() => {
+    apiMock.mockReset();
+    apiMock.mockResolvedValue({ rsvps: [], publicRsvps: [], canManagePublicRsvps: false });
+  });
+
+  it("shows nothing to someone with no family who cannot answer for anyone", () => {
+    renderStrip(event({ household: [] }));
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("summarises the family's answers and answers for one of them", async () => {
+    const { onChanged } = renderStrip(event());
+    const open = screen.getByRole("button", { name: /RSVP for family/ });
+    expect(open).toHaveAccessibleName(/Kit Lee: Going, Sal Lee: no answer yet/);
+    expect(screen.getByText("1 of 2 answered")).toBeInTheDocument();
+
+    await userEvent.click(open);
+    const dialog = screen.getByRole("dialog", { name: "RSVP for your family" });
+    // A plain member gets no search for the rest of the parish.
+    expect(within(dialog).queryByRole("combobox")).not.toBeInTheDocument();
+
+    const sal = within(dialog).getByRole("group", { name: "RSVP for Sal Lee" });
+    await userEvent.click(within(sal).getByRole("button", { name: "Maybe" }));
+    expect(apiMock).toHaveBeenCalledWith("/groups/g1/posts/p1/rsvp", {
+      method: "PUT",
+      body: { response: "MAYBE", guestCount: 0, personId: "person-sal" },
+    });
+    expect(onChanged).toHaveBeenCalled();
+
+    // Tapping the chosen answer again takes it back.
+    const kit = within(dialog).getByRole("group", { name: "RSVP for Kit Lee" });
+    await userEvent.click(within(kit).getByRole("button", { name: /^Going$/ }));
+    expect(apiMock).toHaveBeenCalledWith("/groups/g1/posts/p1/rsvp", {
+      method: "DELETE",
+      query: { personId: "person-kit" },
+    });
+  });
+
+  it("offers the organizer a search for anyone in the parish", async () => {
+    renderStrip(event({ household: [], canRsvpForAnyone: true }));
+    await userEvent.click(screen.getByRole("button", { name: "RSVP for someone else" }));
+    const dialog = screen.getByRole("dialog", { name: "RSVP for others" });
+    expect(within(dialog).getByRole("combobox", { name: "Add someone" })).toBeInTheDocument();
+  });
+});

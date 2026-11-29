@@ -1804,6 +1804,8 @@ describe("GroupDetail", () => {
           myRsvp: null,
           shareToken: "01JSHARETOKEN0000000000000",
           publicRsvpEnabled: false,
+          household: [],
+          canRsvpForAnyone: false,
           ...overrides,
         },
       });
@@ -2432,6 +2434,8 @@ describe("GroupDetail", () => {
           myRsvp: null,
           shareToken: "01JSHARETOKEN0000000000000",
           publicRsvpEnabled: false,
+          household: [],
+          canRsvpForAnyone: false,
         },
       });
       stub({ pages: [{ posts: [card], nextCursor: null }] });
@@ -2554,6 +2558,7 @@ describe("GroupDetail", () => {
           closesOn: null,
           closed: false,
           canManage: false,
+          household: [],
           slots: [],
         },
       });
@@ -3441,6 +3446,8 @@ describe("GroupDetail", () => {
           myRsvp: null,
           shareToken: TOKEN,
           publicRsvpEnabled: false,
+          household: [],
+          canRsvpForAnyone: false,
           ...eventOverrides,
         },
       });
@@ -3585,12 +3592,12 @@ describe("GroupDetail", () => {
           roster: {
             rsvps: [
               {
-                appUserId: "user-bo",
                 personId: "person-bo",
                 name: "Bo Park",
                 thumbUrl: null,
                 response: "YES",
                 guestCount: 1,
+                respondedByName: null,
               },
             ],
             publicRsvps: [publicRow({ email: null })],
@@ -3793,12 +3800,12 @@ describe("GroupDetail", () => {
           roster: {
             rsvps: [
               {
-                appUserId: "user-bo",
                 personId: "person-bo",
                 name: "Bo Park",
                 thumbUrl: null,
                 response: "YES",
                 guestCount: 0,
+                respondedByName: null,
               },
             ],
             publicRsvps: [],
@@ -3910,6 +3917,7 @@ describe("GroupDetail", () => {
           closesOn: null,
           closed: false,
           canManage: false,
+          household: [],
           slots: [],
         },
       });

@@ -338,7 +338,7 @@ routes.post("/signups/:token/entries", async (c) => {
 
   const count = await one<{ n: number }>(
     db,
-    "select count(*)::int as n from group_signup_entries where post_id = $1 and app_user_id is null",
+    "select count(*)::int as n from group_signup_entries where post_id = $1 and person_id is null",
     [row.post_id]
   );
   if ((count?.n ?? 0) >= PUBLIC_SIGNUP_MAX_ENTRIES) {

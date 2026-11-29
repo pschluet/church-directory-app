@@ -168,15 +168,18 @@ export async function fanOutGroupEventChange(
 ): Promise<string[]> {
   const { rows } = await q.query<{ app_user_id: string }>(
     `insert into notifications (app_user_id, organization_id, type, group_id, group_post_id)
-     select r.app_user_id, $2, 'GROUP_EVENT', $1, $3
+     select u.id, $2, 'GROUP_EVENT', $1, $3
        from group_event_rsvps r
-       join group_members gm on gm.group_id = $1 and gm.app_user_id = r.app_user_id
-       join app_users u on u.id = r.app_user_id
+       -- RSVPs are a person's (V41); the one told is that person's own
+       -- account, whoever answered for them.
+       join persons rp on rp.id = r.person_id
+       join app_users u on u.id = rp.app_user_id
+       join group_members gm on gm.group_id = $1 and gm.app_user_id = u.id
        ${GROUP_PREF_JOIN}
       where r.post_id = $3
         and ${EFFECTIVE_GROUP_PREF} <> 'NONE'
         and u.status = 'ACTIVE'
-        and r.app_user_id <> $4
+        and u.id <> $4
      on conflict do nothing
      returning app_user_id`,
     [options.groupId, options.organizationId, options.groupPostId, options.actingAppUserId]

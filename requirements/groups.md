@@ -80,6 +80,7 @@ For a Private group, non-members see the title, description, image, and a member
   - A location (optional)
   - Members can RSVP Yes, No, or Maybe, and optionally note how many guests they're bringing.
   - If an event's date, time, or location changes after people have RSVP'd, their RSVPs are kept and they're notified of the change.
+  - Anyone can RSVP, or put a sign-up entry in, for a member of their own family -- including children with no account. The event's or sign-up's creator, the group's admins, and parish admins can RSVP or sign up anyone in the parish. The roster and the sign-up show who answered for someone else ("RSVP'd by …", "added by …"), and whoever could have made an entry can change or remove it.
   - The Events tab separates upcoming events from past events.
   - Anyone who can see an event can add it to their own calendar from the post's menu (the long-press drawer on a phone): it downloads an `.ics` file with the date, times, location and the event's link, which phones and computers offer to add to their calendar.
 - **Polls** are another special post type, started from the message bar's **+** menu like an event:
