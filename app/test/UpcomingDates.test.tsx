@@ -20,7 +20,12 @@ vi.mock("../src/lib/api", () => ({
 }));
 
 vi.mock("../src/context/MeContext", () => ({
-  useMe: () => ({ organizationId: "org-1" }),
+  useMe: () => ({ organizationId: "org-1", me: { organization: { name: "St. Nicholas" } } }),
+}));
+
+const downloadSpecialDatesPdf = vi.fn().mockResolvedValue(undefined);
+vi.mock("../src/lib/specialDatesPdf", () => ({
+  downloadSpecialDatesPdf: (...args: unknown[]) => downloadSpecialDatesPdf(...args),
 }));
 
 interface Call {
@@ -169,5 +174,36 @@ describe("UpcomingDates", () => {
     show("/dates?view=calendar&month=2027-03");
     await screen.findByRole("button", { name: "Previous month" });
     expect(screen.queryByText("Nothing on this day")).not.toBeInTheDocument();
+  });
+
+  it("prints the range on screen from the list, beside the view switch", async () => {
+    show("/dates?days=14");
+    const print = await screen.findByRole("button", { name: "Print" });
+    await waitFor(() => expect(print).toBeEnabled());
+    // Same row as the List/Calendar switch, and to its left.
+    const toggle = screen.getByRole("group", { name: "View" });
+    expect(print.parentElement).toBe(toggle.parentElement);
+    expect(print.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    await userEvent.click(print);
+    expect(downloadSpecialDatesPdf).toHaveBeenCalledWith(
+      expect.objectContaining({ start: "2026-09-07", end: "2026-09-13", requestedDays: 14 }),
+      "St. Nicholas"
+    );
+  });
+
+  it("has no print button on the calendar", async () => {
+    show("/dates?view=calendar");
+    await screen.findByRole("button", { name: "Previous month" });
+    expect(screen.queryByRole("button", { name: "Print" })).not.toBeInTheDocument();
+  });
+
+  it("says so when the PDF cannot be made", async () => {
+    downloadSpecialDatesPdf.mockRejectedValueOnce(new Error("boom"));
+    show();
+    const print = await screen.findByRole("button", { name: "Print" });
+    await waitFor(() => expect(print).toBeEnabled());
+    await userEvent.click(print);
+    expect(await screen.findByText("Could not make the PDF. Try again.")).toBeInTheDocument();
   });
 });
