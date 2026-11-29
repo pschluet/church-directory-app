@@ -35,6 +35,18 @@ export function todayIso(): string {
   ].join("-");
 }
 
+/** `iso` moved by `days` calendar days (either way), as yyyy-mm-dd. */
+export function addDaysIso(iso: string, days: number): string {
+  const date = parseIsoDate(iso);
+  date.setDate(date.getDate() + days);
+  return localDayIso(date);
+}
+
+/** Calendar days from `start` to `end`, counting both: the same day is 1. */
+export function daysInRangeIso(start: string, end: string): number {
+  return Math.round((parseIsoDate(end).getTime() - parseIsoDate(start).getTime()) / 86_400_000) + 1;
+}
+
 /** "Monday, 31 August" -- year omitted unless it differs from today's. */
 export function formatDayLabel(iso: string): string {
   const date = parseIsoDate(iso);

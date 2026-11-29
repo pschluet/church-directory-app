@@ -121,7 +121,7 @@ export const MARGIN = 54;
 /** About two inches, big enough to scan from a bulletin board. */
 export const QR_SIZE = 144;
 
-const COLOR = {
+export const COLOR = {
   /** `--color-primary` */
   primary: "#b42d23",
   /** `--color-accent` */
@@ -550,22 +550,23 @@ function runImage(run: TextRun, widthEms: number, color: string, bold: boolean):
 }
 
 /** `#rrggbb` as the three channels jsPDF's colour setters take. */
-function rgb(hex: string): [number, number, number] {
+export function rgb(hex: string): [number, number, number] {
   const n = Number.parseInt(hex.slice(1), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-/**
- * Builds the flyer and offers it as `<title>.pdf`.
- *
- * The QR code is drawn as vector rectangles from the same runs the on-screen
- * SVG uses, not embedded as a bitmap: it stays razor sharp however the PDF is
- * scaled or printed. `url` is always what the code encodes.
- */
-export async function downloadEventFlyer(event: FlyerEvent, url: string): Promise<void> {
-  const [{ jsPDF }, modules] = await Promise.all([import("jspdf"), qrModules(url)]);
-  const doc = new jsPDF({ unit: "pt", format: "letter" });
+/** The slice of a jsPDF document `pdfText` draws with. */
+type PdfDoc = InstanceType<typeof import("jspdf").jsPDF>;
 
+/**
+ * Measuring and drawing text on a jsPDF document, emoji and other scripts
+ * included (see `textRuns`). Shared by every PDF the app makes, so each one
+ * gets the same handling of names Helvetica cannot set.
+ */
+export function pdfText(doc: PdfDoc): {
+  measure: TextMeasure;
+  draw: (line: FlyerText, color: string) => void;
+} {
   const font = (size: number, bold: boolean) => {
     doc.setFont("helvetica", bold ? "bold" : "normal");
     doc.setFontSize(size);
@@ -584,7 +585,6 @@ export async function downloadEventFlyer(event: FlyerEvent, url: string): Promis
     width,
   };
 
-  const layout = flyerLayout(event, url, measure, modules.length);
   const draw = (line: FlyerText, color: string) => {
     const runs = textRuns(line.text);
     font(line.size, line.bold);
@@ -607,6 +607,21 @@ export async function downloadEventFlyer(event: FlyerEvent, url: string): Promis
       x += w;
     }
   };
+  return { measure, draw };
+}
+
+/**
+ * Builds the flyer and offers it as `<title>.pdf`.
+ *
+ * The QR code is drawn as vector rectangles from the same runs the on-screen
+ * SVG uses, not embedded as a bitmap: it stays razor sharp however the PDF is
+ * scaled or printed. `url` is always what the code encodes.
+ */
+export async function downloadEventFlyer(event: FlyerEvent, url: string): Promise<void> {
+  const [{ jsPDF }, modules] = await Promise.all([import("jspdf"), qrModules(url)]);
+  const doc = new jsPDF({ unit: "pt", format: "letter" });
+  const { measure, draw } = pdfText(doc);
+  const layout = flyerLayout(event, url, measure, modules.length);
 
   for (const line of layout.organization) draw(line, COLOR.primary);
   doc.setFillColor(...rgb(COLOR.primary));
