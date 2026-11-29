@@ -269,9 +269,7 @@ describe("formatPostedAt", () => {
   it("means the previous calendar day by yesterday, not 24-47 hours ago", () => {
     const sunday = new Date(2026, 10, 29, 13, 59);
     // Friday afternoon is ~47 hours back, but it is two days ago.
-    expect(formatPostedAt(new Date(2026, 10, 27, 14, 39).toISOString(), sunday)).toBe(
-      "2 days ago"
-    );
+    expect(formatPostedAt(new Date(2026, 10, 27, 14, 39).toISOString(), sunday)).toBe("2 days ago");
     expect(formatPostedAt(new Date(2026, 10, 28, 9, 0).toISOString(), sunday)).toBe("Yesterday");
 
     const lateSunday = new Date(2026, 10, 29, 23, 0);
