@@ -91,8 +91,14 @@ export function formatPostedAt(iso: string, now: Date = new Date()): string {
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
 
-  const days = Math.floor(hours / 24);
-  if (days === 1) return "Yesterday";
+  // Past a day, count calendar days in the reader's timezone rather than
+  // 24-hour spans: at 2pm Sunday, 3pm Friday is 47 hours ago but it is not
+  // "Yesterday" -- Saturday is. Rounded, like formatChatDay, to absorb DST.
+  const days = Math.round(
+    (parseIsoDate(localDayIso(now)).getTime() - parseIsoDate(localDayIso(then)).getTime()) /
+      86_400_000
+  );
+  if (days <= 1) return "Yesterday";
   if (days < 7) return `${days} days ago`;
 
   return then.toLocaleDateString(undefined, { month: "long", day: "numeric" });

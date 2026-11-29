@@ -266,6 +266,22 @@ describe("formatPostedAt", () => {
     expect(formatPostedAt(ago(6 * DAY), now)).toBe("6 days ago");
   });
 
+  it("means the previous calendar day by yesterday, not 24-47 hours ago", () => {
+    const sunday = new Date(2026, 10, 29, 13, 59);
+    // Friday afternoon is ~47 hours back, but it is two days ago.
+    expect(formatPostedAt(new Date(2026, 10, 27, 14, 39).toISOString(), sunday)).toBe("2 days ago");
+    expect(formatPostedAt(new Date(2026, 10, 28, 9, 0).toISOString(), sunday)).toBe("Yesterday");
+
+    const lateSunday = new Date(2026, 10, 29, 23, 0);
+    expect(formatPostedAt(new Date(2026, 10, 28, 22, 0).toISOString(), lateSunday)).toBe(
+      "Yesterday"
+    );
+    const earlySunday = new Date(2026, 10, 29, 1, 0);
+    expect(formatPostedAt(new Date(2026, 10, 27, 23, 30).toISOString(), earlySunday)).toBe(
+      "2 days ago"
+    );
+  });
+
   it("gives way to a date past a week, where counting back stops helping", () => {
     // The one-month window means the oldest thing on the page is ~30 days old,
     // and "27 days ago" is not something anyone converts to a date in their head.
