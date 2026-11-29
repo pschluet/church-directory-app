@@ -10,6 +10,7 @@ import {
   rgb,
 } from "./eventFlyer";
 import {
+  addDaysIso,
   formatDayLabel,
   parseIsoDate,
   specialDateDetail,
@@ -49,6 +50,12 @@ const HEADER_GAP = 14;
 const HEADING_SIZE = 11;
 const HEADING_LEADING = 15;
 const DAY_GAP = 9;
+/** A day heading directly under a week heading sits closer to it. */
+const DAY_GAP_IN_WEEK = 4;
+const WEEK_SIZE = 13;
+const WEEK_LEADING = 18;
+const WEEK_GAP = 16;
+const WEEK_RULE = 1;
 const ENTRY_SIZE = 10;
 const ENTRY_LEADING = 13;
 const ENTRY_GAP = 2;
@@ -80,6 +87,7 @@ export type LineRole =
   | "range"
   | "continued"
   | "footer"
+  | "week"
   | "heading"
   | "name"
   | "detail"
@@ -152,14 +160,14 @@ interface BlockLine {
 interface Block {
   lines: BlockLine[];
   height: number;
-  /** A day's rule under its heading, relative to the block. */
-  rule?: { dy: number };
+  /** The rule under a heading, relative to the block. */
+  rule?: { dy: number; h: number; color: string };
   heading: boolean;
 }
 
-function headingBlock(day: Day, scale: number, first: boolean): Block {
+function headingBlock(day: Day, scale: number, gapBefore: number): Block {
   const size = HEADING_SIZE * scale;
-  const gap = first ? 0 : DAY_GAP * scale;
+  const gap = gapBefore * scale;
   const leading = HEADING_LEADING * scale;
   return {
     heading: true,
@@ -174,8 +182,71 @@ function headingBlock(day: Day, scale: number, first: boolean): Block {
         role: "heading",
       },
     ],
-    rule: { dy: gap + size + 3 * scale },
+    rule: { dy: gap + size + 3 * scale, h: DAY_RULE, color: COLOR.accent },
     height: gap + leading,
+  };
+}
+
+/**
+ * "December 27 – 31", or "November 29 – December 5" across a month end. The
+ * year is left to the page header; a one-day week is just its day.
+ */
+export function formatWeekRange(start: string, end: string): string {
+  const from = parseIsoDate(start);
+  const to = parseIsoDate(end);
+  const month = (date: Date) => date.toLocaleDateString(undefined, { month: "long" });
+  if (start === end) return `${month(from)} ${from.getDate()}`;
+  return from.getMonth() === to.getMonth()
+    ? `${month(from)} ${from.getDate()} – ${to.getDate()}`
+    : `${month(from)} ${from.getDate()} – ${month(to)} ${to.getDate()}`;
+}
+
+function weekBlock(
+  start: string,
+  end: string,
+  width: number,
+  scale: number,
+  measure: TextMeasure,
+  first: boolean
+): Block {
+  const size = WEEK_SIZE * scale;
+  const leading = WEEK_LEADING * scale;
+  const gap = first ? 0 : WEEK_GAP * scale;
+  // Wrapped, not clipped: in a narrow column a long week can need two lines.
+  const texts = measure.split(`Week of ${formatWeekRange(start, end)}`, width, size, true);
+  const last = gap + size + (texts.length - 1) * leading;
+  return {
+    heading: true,
+    lines: texts.map((text, index) => ({
+      text,
+      dx: 0,
+      dy: gap + size + index * leading,
+      size,
+      bold: true,
+      color: COLOR.ink,
+      role: "week" as const,
+    })),
+    rule: { dy: last + 4 * scale, h: WEEK_RULE, color: COLOR.primary },
+    height: gap + texts.length * leading,
+  };
+}
+
+function emptyWeekBlock(scale: number): Block {
+  const size = ENTRY_SIZE * scale;
+  return {
+    heading: false,
+    lines: [
+      {
+        text: "Nothing this week.",
+        dx: 0,
+        dy: DAY_GAP_IN_WEEK * scale + size,
+        size,
+        bold: false,
+        color: DETAIL_COLOR,
+        role: "empty",
+      },
+    ],
+    height: (DAY_GAP_IN_WEEK + ENTRY_LEADING + ENTRY_GAP) * scale,
   };
 }
 
@@ -229,14 +300,48 @@ function entryBlock(
   return { heading: false, lines, height: count * leading + ENTRY_GAP * scale };
 }
 
-function blocksFor(days: Day[], width: number, scale: number, measure: TextMeasure): Block[] {
+function dayBlocks(
+  days: Day[],
+  width: number,
+  scale: number,
+  measure: TextMeasure,
+  firstGap: number
+): Block[] {
   const blocks: Block[] = [];
   days
     .filter((day) => day.dates.length > 0)
     .forEach((day, index) => {
-      blocks.push(headingBlock(day, scale, index === 0));
+      blocks.push(headingBlock(day, scale, index === 0 ? firstGap : DAY_GAP));
       for (const entry of day.dates) blocks.push(entryBlock(entry, width, scale, measure));
     });
+  return blocks;
+}
+
+function blocksFor(
+  data: UpcomingDatesDto,
+  width: number,
+  scale: number,
+  measure: TextMeasure,
+  byWeek: boolean
+): Block[] {
+  if (!byWeek) return dayBlocks(data.days, width, scale, measure, 0);
+
+  /*
+   * Sunday-to-Saturday weeks, every one of them shown -- an empty week says so
+   * rather than vanishing, since a gap in a week-by-week sheet reads as a
+   * mistake. The first and last weeks are cut at the range's ends, so no
+   * heading promises days that were not fetched.
+   */
+  const blocks: Block[] = [];
+  for (let start = data.start, first = true; start <= data.end; first = false) {
+    const saturday = addDaysIso(start, 6 - parseIsoDate(start).getDay());
+    const end = saturday < data.end ? saturday : data.end;
+    const days = data.days.filter((day) => day.date >= start && day.date <= end);
+    blocks.push(weekBlock(start, end, width, scale, measure, first));
+    const inWeek = dayBlocks(days, width, scale, measure, DAY_GAP_IN_WEEK);
+    blocks.push(...(inWeek.length > 0 ? inWeek : [emptyWeekBlock(scale)]));
+    start = addDaysIso(saturday, 1);
+  }
   return blocks;
 }
 
@@ -346,12 +451,17 @@ function flow(
 
   for (let i = 0; i < blocks.length; i++) {
     const block = blocks[i]!;
-    // A heading needs room for itself and the entry under it.
-    const needed = block.heading ? block.height + (blocks[i + 1]?.height ?? 0) : block.height;
+    // A heading needs room for itself and everything down to the first entry
+    // under it -- a week heading, its first day's heading, and that entry.
+    let needed = 0;
+    for (let k = i; k < blocks.length; k++) {
+      needed += blocks[k]!.height;
+      if (!blocks[k]!.heading) break;
+    }
     const atTop = y === top;
     if (!atTop && y + needed > bottom) advance();
 
-    // Starting a column, a day's gap above its heading is wasted space.
+    // Starting a column, the gap above a heading is wasted space.
     const shift =
       y === top && block.heading && block.lines[0] ? block.lines[0].dy - block.lines[0].size : 0;
     const page = pages.at(-1)!;
@@ -374,8 +484,8 @@ function flow(
         x,
         y: y + block.rule.dy - shift,
         w: columnWidth,
-        h: DAY_RULE,
-        color: COLOR.accent,
+        h: block.rule.h,
+        color: block.rule.color,
       });
     }
     y += block.height - shift;
@@ -389,12 +499,13 @@ function attempt(
   measure: TextMeasure,
   columns: number,
   scale: number,
-  paginate: boolean
+  paginate: boolean,
+  byWeek: boolean
 ): SpecialDatesLayout {
   const range = formatRange(data.start, data.end);
   const columnWidth = (PAGE.width - 2 * MARGIN - (columns - 1) * COLUMN_GAP) / columns;
   const first = header(organizationName, range, measure);
-  const blocks = blocksFor(data.days, columnWidth, scale, measure);
+  const blocks = blocksFor(data, columnWidth, scale, measure, byWeek);
 
   if (blocks.length === 0) {
     const size = ENTRY_SIZE * scale;
@@ -435,27 +546,34 @@ function attempt(
  * The first of `FIT_ATTEMPTS` that puts everything on one page, or, when none
  * does, the range over several pages at `PAGINATED`.
  */
+export interface SpecialDatesPdfOptions {
+  /** Group the days under Sunday-to-Saturday week headings. */
+  byWeek?: boolean;
+}
+
 export function specialDatesLayout(
   data: UpcomingDatesDto,
   organizationName: string,
-  measure: TextMeasure
+  measure: TextMeasure,
+  { byWeek = false }: SpecialDatesPdfOptions = {}
 ): SpecialDatesLayout {
   for (const { columns, scale } of FIT_ATTEMPTS) {
-    const layout = attempt(data, organizationName, measure, columns, scale, false);
+    const layout = attempt(data, organizationName, measure, columns, scale, false, byWeek);
     if (layout.fits) return layout;
   }
-  return attempt(data, organizationName, measure, PAGINATED.columns, PAGINATED.scale, true);
+  return attempt(data, organizationName, measure, PAGINATED.columns, PAGINATED.scale, true, byWeek);
 }
 
 /** Builds the PDF and offers it as `special-dates-<start>-to-<end>.pdf`. */
 export async function downloadSpecialDatesPdf(
   data: UpcomingDatesDto,
-  organizationName: string
+  organizationName: string,
+  options: SpecialDatesPdfOptions = {}
 ): Promise<void> {
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ unit: "pt", format: "letter" });
   const { measure, draw } = pdfText(doc);
-  const layout = specialDatesLayout(data, organizationName, measure);
+  const layout = specialDatesLayout(data, organizationName, measure, options);
 
   layout.pages.forEach((page, index) => {
     if (index > 0) doc.addPage();

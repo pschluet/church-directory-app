@@ -7,9 +7,9 @@ import { qk } from "../lib/queryKeys";
 import { useMe } from "../context/MeContext";
 import { MonthCalendar } from "../components/MonthCalendar";
 import { SpecialDateList } from "../components/SpecialDateList";
+import { PrintSpecialDatesModal } from "../components/PrintSpecialDatesModal";
 import { Button, ErrorNotice, PageHeading, Spinner, inputClass } from "../components/ui";
 import { formatDayLabel, todayIso } from "../lib/format";
-import { downloadSpecialDatesPdf } from "../lib/specialDatesPdf";
 
 /**
  * "Upcoming special dates."
@@ -95,7 +95,7 @@ function readSelectedDate(params: URLSearchParams, year: number, month: number):
 export function UpcomingDates() {
   const { me, organizationId } = useMe();
   const [params, setParams] = useSearchParams();
-  const [printError, setPrintError] = useState<string | null>(null);
+  const [printing, setPrinting] = useState(false);
 
   const view = readView(params);
   const days = readDays(params);
@@ -205,15 +205,6 @@ export function UpcomingDates() {
 
   const selectedDay = calendar?.days.find((day) => day.date === selectedDate);
 
-  /** The range on screen as a PDF, fitted onto one page where it can be. */
-  function print(): void {
-    if (!upcoming) return;
-    setPrintError(null);
-    void downloadSpecialDatesPdf(upcoming, me?.organization?.name ?? "").catch(() =>
-      setPrintError("Could not make the PDF. Try again.")
-    );
-  }
-
   return (
     <>
       <PageHeading
@@ -226,7 +217,12 @@ export function UpcomingDates() {
         actions={
           <>
             {view === "list" && (
-              <Button variant="secondary" onClick={print} disabled={!upcoming || loading}>
+              <Button
+                variant="secondary"
+                onClick={() => setPrinting(true)}
+                disabled={!upcoming || loading}
+                className="mr-auto"
+              >
                 <svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5 fill-current">
                   <path d="M6 2h8a1 1 0 0 1 1 1v3h1a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2v2a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-2H3a1 1 0 0 1-1-1V8a2 2 0 0 1 2-2h1V3a1 1 0 0 1 1-1Zm.6 1.6v2.4h6.8V3.6H6.6Zm0 9v3.8h6.8v-3.8H6.6ZM4 7.6a.4.4 0 0 0-.4.4v5.4H5V12a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v1.4h1.4V8a.4.4 0 0 0-.4-.4H4Zm10.2 1a.8.8 0 1 1 0 1.6.8.8 0 0 1 0-1.6Z" />
                 </svg>
@@ -257,7 +253,15 @@ export function UpcomingDates() {
       />
 
       {error && <ErrorNotice message={error} />}
-      {printError && <ErrorNotice message={printError} />}
+      {printing && upcoming && (
+        <PrintSpecialDatesModal
+          organizationId={organizationId}
+          organizationName={me?.organization?.name ?? ""}
+          initialStart={upcoming.start}
+          initialEnd={upcoming.end}
+          onClose={() => setPrinting(false)}
+        />
+      )}
 
       {view === "list" ? (
         <>

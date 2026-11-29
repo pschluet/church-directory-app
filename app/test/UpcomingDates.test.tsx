@@ -3,6 +3,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useLocation } from "react-router";
 import { renderWithProviders } from "./utils";
+import { addDaysIso } from "../src/lib/format";
 import { UpcomingDates } from "../src/pages/UpcomingDates";
 
 /*
@@ -36,8 +37,10 @@ function respond() {
   api.mockImplementation((path: string, options: Call = {}) => {
     if (path === "/special-dates/upcoming") {
       return Promise.resolve({
-        start: "2026-09-07",
-        end: "2026-09-13",
+        start: options.query?.start ?? "2026-09-07",
+        end: options.query?.start
+          ? addDaysIso(options.query.start, (options.query.days ?? 7) - 1)
+          : "2026-09-13",
         days: [],
         requestedDays: options.query?.days,
       });
@@ -176,34 +179,96 @@ describe("UpcomingDates", () => {
     expect(screen.queryByText("Nothing on this day")).not.toBeInTheDocument();
   });
 
-  it("prints the range on screen from the list, beside the view switch", async () => {
-    show("/dates?days=14");
-    const print = await screen.findByRole("button", { name: "Print" });
-    await waitFor(() => expect(print).toBeEnabled());
-    // Same row as the List/Calendar switch, and to its left.
-    const toggle = screen.getByRole("group", { name: "View" });
-    expect(print.parentElement).toBe(toggle.parentElement);
-    expect(print.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  describe("printing", () => {
+    async function openPrint() {
+      show("/dates?days=14");
+      const print = await screen.findByRole("button", { name: "Print" });
+      await waitFor(() => expect(print).toBeEnabled());
+      // Same row as the List/Calendar switch, and first in it.
+      const toggle = screen.getByRole("group", { name: "View" });
+      expect(print.parentElement).toBe(toggle.parentElement);
+      expect(print.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      await userEvent.click(print);
+      return screen.findByRole("dialog");
+    }
 
-    await userEvent.click(print);
-    expect(downloadSpecialDatesPdf).toHaveBeenCalledWith(
-      expect.objectContaining({ start: "2026-09-07", end: "2026-09-13", requestedDays: 14 }),
-      "St. Nicholas"
-    );
-  });
+    const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
 
-  it("has no print button on the calendar", async () => {
-    show("/dates?view=calendar");
-    await screen.findByRole("button", { name: "Previous month" });
-    expect(screen.queryByRole("button", { name: "Print" })).not.toBeInTheDocument();
-  });
+    async function setDate(label: string, value: string) {
+      const input = field(label);
+      await userEvent.clear(input);
+      await userEvent.type(input, value);
+    }
 
-  it("says so when the PDF cannot be made", async () => {
-    downloadSpecialDatesPdf.mockRejectedValueOnce(new Error("boom"));
-    show();
-    const print = await screen.findByRole("button", { name: "Print" });
-    await waitFor(() => expect(print).toBeEnabled());
-    await userEvent.click(print);
-    expect(await screen.findByText("Could not make the PDF. Try again.")).toBeInTheDocument();
+    it("opens on the range the list shows", async () => {
+      await openPrint();
+      const start = lastQuery("/special-dates/upcoming")?.start ?? "";
+      expect(field("From").value).toBe(start);
+      expect(field("To").value).toBe(addDaysIso(start, 13));
+    });
+
+    it("prints a chosen range, grouped by week when it is longer than a week", async () => {
+      await openPrint();
+      await setDate("From", "2026-12-01");
+      await setDate("To", "2026-12-31");
+      expect(
+        screen.getByText("31 days, grouped by week (Sunday to Saturday).")
+      ).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Download PDF" }));
+
+      await waitFor(() => expect(downloadSpecialDatesPdf).toHaveBeenCalled());
+      expect(lastQuery("/special-dates/upcoming")).toEqual({ start: "2026-12-01", days: 31 });
+      expect(downloadSpecialDatesPdf).toHaveBeenLastCalledWith(
+        expect.objectContaining({ start: "2026-12-01" }),
+        "St. Nicholas",
+        { byWeek: true }
+      );
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    });
+
+    it("does not group a week or less", async () => {
+      await openPrint();
+      await setDate("From", "2026-12-01");
+      await setDate("To", "2026-12-07");
+      await userEvent.click(screen.getByRole("button", { name: "Download PDF" }));
+      await waitFor(() =>
+        expect(downloadSpecialDatesPdf).toHaveBeenLastCalledWith(
+          expect.anything(),
+          "St. Nicholas",
+          {
+            byWeek: false,
+          }
+        )
+      );
+    });
+
+    it("will not print a backwards or over-long range", async () => {
+      await openPrint();
+      await setDate("From", "2026-12-10");
+      await setDate("To", "2026-12-01");
+      expect(
+        screen.getByText("The end date must be on or after the start date.")
+      ).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Download PDF" })).toBeDisabled();
+
+      await setDate("From", "2026-01-01");
+      await setDate("To", "2027-06-01");
+      expect(screen.getByText("Choose a range of at most 366 days.")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Download PDF" })).toBeDisabled();
+    });
+
+    it("stays open and says so when the PDF cannot be made", async () => {
+      downloadSpecialDatesPdf.mockRejectedValueOnce(new Error("boom"));
+      await openPrint();
+      await userEvent.click(screen.getByRole("button", { name: "Download PDF" }));
+      expect(await screen.findByText("Could not make the PDF. Try again.")).toBeInTheDocument();
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+    });
+
+    it("has no print button on the calendar", async () => {
+      show("/dates?view=calendar");
+      await screen.findByRole("button", { name: "Previous month" });
+      expect(screen.queryByRole("button", { name: "Print" })).not.toBeInTheDocument();
+    });
   });
 });

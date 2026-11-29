@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  addDaysIso,
+  daysInRangeIso,
   displayPhone,
   formatChatDay,
   formatEventTimes,
@@ -360,5 +362,18 @@ describe("event times", () => {
   it("handles a start with no end, and no times at all", () => {
     expect(formatEventTimes("09:00", null)).toBe("9:00 AM");
     expect(formatEventTimes(null, null)).toBeNull();
+  });
+});
+
+describe("date range helpers", () => {
+  it("moves across month and year ends", () => {
+    expect(addDaysIso("2026-12-29", 7)).toBe("2027-01-05");
+    expect(addDaysIso("2026-03-01", -1)).toBe("2026-02-28");
+  });
+
+  it("counts both ends of a range, across a DST change", () => {
+    expect(daysInRangeIso("2026-11-29", "2026-11-29")).toBe(1);
+    expect(daysInRangeIso("2026-11-29", "2026-12-05")).toBe(7);
+    expect(daysInRangeIso("2026-03-01", "2026-03-31")).toBe(31);
   });
 });

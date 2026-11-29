@@ -7,6 +7,7 @@ import {
   PAGINATED,
   type SpecialDatesLayout,
   downloadSpecialDatesPdf,
+  formatWeekRange,
   specialDatesLayout,
 } from "../src/lib/specialDatesPdf";
 import { stubDownload } from "./utils";
@@ -52,9 +53,10 @@ function entry(overrides: Partial<SpecialDateOccurrenceDto> = {}): SpecialDateOc
 }
 
 /** `dayCount` consecutive days from 2026-01-01, each with `perDay` entries. */
-function range(dayCount: number, perDay: number): UpcomingDatesDto {
+/** `dayCount` consecutive days from `first` (2026-01-01 by default), each with `perDay` entries. */
+function range(dayCount: number, perDay: number, first = 1): UpcomingDatesDto {
   const days = Array.from({ length: dayCount }, (_, i) => {
-    const date = new Date(2026, 0, 1 + i);
+    const date = new Date(2026, 0, first + i);
     const iso = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
     return { date: iso, dates: Array.from({ length: perDay }, () => entry({ date: iso })) };
   });
@@ -118,16 +120,90 @@ describe("specialDatesLayout", () => {
     expect(bodyLines(layout).filter((line) => line.role === "name")).toHaveLength(366 * 3);
   });
 
-  it("never leaves a day's heading alone at the foot of a column", () => {
-    const layout = specialDatesLayout(range(200, 2), "", fake);
-    for (const page of layout.pages) {
-      const columns = new Map<number, string[]>();
-      for (const line of page.lines) {
-        if (line.column === undefined) continue;
-        columns.set(line.column, [...(columns.get(line.column) ?? []), line.role]);
+  it.each([false, true])(
+    "never leaves a heading alone at the foot of a column (by week: %s)",
+    (byWeek) => {
+      // 2026-01-04 is a Sunday.
+      const layout = specialDatesLayout(range(200, 2, 4), "", fake, { byWeek });
+      expect(layout.pages.length).toBeGreaterThan(1);
+      for (const page of layout.pages) {
+        const columns = new Map<number, string[]>();
+        for (const line of page.lines) {
+          if (line.column === undefined) continue;
+          columns.set(line.column, [...(columns.get(line.column) ?? []), line.role]);
+        }
+        for (const roles of columns.values())
+          expect(["heading", "week"]).not.toContain(roles.at(-1));
       }
-      for (const roles of columns.values()) expect(roles.at(-1)).not.toBe("heading");
     }
+  );
+
+  it("groups by Sunday-to-Saturday week when asked, cutting the last week at the range's end", () => {
+    // Sunday January 4 to Wednesday January 21: two full weeks and a partial one.
+    const data = range(18, 1, 4);
+    const layout = specialDatesLayout(data, "", fake, { byWeek: true });
+    expect(layout.pages).toHaveLength(1);
+    expectInBounds(layout);
+
+    const lines = layout.pages[0]!.lines;
+    const weeks = lines.filter((line) => line.role === "week").map((line) => line.text);
+    expect(weeks).toEqual([
+      "Week of January 4 – 10",
+      "Week of January 11 – 17",
+      "Week of January 18 – 21",
+    ]);
+    // Each week's days come after its own heading and before the next one.
+    const roles = lines.filter((line) => line.role === "week" || line.role === "heading");
+    expect(roles.map((line) => line.role)).toEqual([
+      "week",
+      ...Array(7).fill("heading"),
+      "week",
+      ...Array(7).fill("heading"),
+      "week",
+      ...Array(4).fill("heading"),
+    ]);
+  });
+
+  it("says so for a week with nothing in it, rather than dropping the week", () => {
+    const data = range(14, 1, 4);
+    for (const day of data.days.slice(7)) day.dates = [];
+    const layout = specialDatesLayout(data, "", fake, { byWeek: true });
+    const lines = layout.pages[0]!.lines;
+    expect(lines.filter((line) => line.role === "week")).toHaveLength(2);
+    expect(lines.at(-1)).toMatchObject({ role: "empty", text: "Nothing this week." });
+  });
+
+  it("starts with a partial week when the range does not begin on a Sunday", () => {
+    // Thursday January 1 to Saturday January 10.
+    const layout = specialDatesLayout(range(10, 1), "", fake, { byWeek: true });
+    const weeks = layout.pages[0]!.lines.filter((line) => line.role === "week");
+    expect(weeks.map((line) => line.text)).toEqual([
+      "Week of January 1 – 3",
+      "Week of January 4 – 10",
+    ]);
+  });
+
+  it("keeps week headings inside their column, wrapping them when it must", () => {
+    // A year, so the layout is at its narrowest; and a week across a month end,
+    // the longest heading there is.
+    const layout = specialDatesLayout(range(366, 3, 4), "", fake, { byWeek: true });
+    expectInBounds(layout);
+    const texts = bodyLines(layout)
+      .filter((line) => line.role === "week")
+      .map((line) => line.text);
+    expect(texts).toContain("Week of January 25 – 31");
+    expect(texts.some((text) => text.includes("January 25 – 31"))).toBe(true);
+  });
+
+  it("names both months for a week across a month end", () => {
+    expect(formatWeekRange("2026-11-29", "2026-12-05")).toBe("November 29 – December 5");
+    expect(formatWeekRange("2026-12-27", "2026-12-31")).toBe("December 27 – 31");
+    expect(formatWeekRange("2026-12-31", "2026-12-31")).toBe("December 31");
+  });
+
+  it("does not group by week unless asked", () => {
+    const layout = specialDatesLayout(range(14, 1, 4), "", fake);
+    expect(layout.pages[0]!.lines.some((line) => line.role === "week")).toBe(false);
   });
 
   it("names both people on an anniversary and keeps the detail", () => {
