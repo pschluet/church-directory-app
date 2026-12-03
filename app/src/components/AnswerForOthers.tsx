@@ -10,7 +10,7 @@ import type {
 import { api } from "../lib/api";
 import { qk } from "../lib/queryKeys";
 import { useMe } from "../context/MeContext";
-import { Modal } from "./ui";
+import { Modal, Select, type SelectOption } from "./ui";
 import { PersonPicker, type PickedPerson } from "./PersonPicker";
 
 /**
@@ -23,7 +23,6 @@ import { PersonPicker, type PickedPerson } from "./PersonPicker";
 
 type EventDto = NonNullable<GroupPostDto["event"]>;
 
-const RESPONSES: GroupRsvpResponse[] = ["YES", "MAYBE", "NO"];
 const RESPONSE_LABEL: Record<GroupRsvpResponse, string> = {
   YES: "Going",
   MAYBE: "Maybe",
@@ -32,7 +31,10 @@ const RESPONSE_LABEL: Record<GroupRsvpResponse, string> = {
 
 function initialsOf(name: string): string {
   const words = name.trim().split(/\s+/);
-  return [words[0]?.[0], words.length > 1 ? words[words.length - 1]?.[0] : undefined]
+  return [
+    words[0]?.[0],
+    words.length > 1 ? words[words.length - 1]?.[0] : undefined,
+  ]
     .filter(Boolean)
     .join("")
     .toUpperCase();
@@ -90,9 +92,16 @@ function StatusDot({ response }: { response: GroupRsvpResponse | null }) {
   return null;
 }
 
+const RSVP_OPTIONS: SelectOption<GroupRsvpResponse | "">[] = [
+  { value: "", label: "No answer" },
+  { value: "YES", label: RESPONSE_LABEL.YES },
+  { value: "MAYBE", label: RESPONSE_LABEL.MAYBE },
+  { value: "NO", label: RESPONSE_LABEL.NO },
+];
+
 /**
- * Going / Maybe / Not going, small enough for a row in a list. Tapping the
- * answer already chosen takes it back, as the main control does.
+ * Going / Maybe / Not going as a dropdown, narrow enough to leave a row's name
+ * room on a phone. "No answer" takes an answer back.
  */
 function CompactRsvp({
   value,
@@ -106,29 +115,15 @@ function CompactRsvp({
   onChange: (response: GroupRsvpResponse | null) => void;
 }) {
   return (
-    <div
-      role="group"
+    <Select
+      compact
       aria-label={`RSVP for ${name}`}
-      className="inline-flex shrink-0 overflow-hidden rounded-full border border-line bg-surface"
-    >
-      {RESPONSES.map((option) => {
-        const active = value === option;
-        return (
-          <button
-            key={option}
-            type="button"
-            aria-pressed={active}
-            disabled={busy}
-            onClick={() => onChange(active ? null : option)}
-            className={`border-l border-line px-3 py-1.5 text-sm font-bold transition first:border-l-0 disabled:opacity-60 ${
-              active ? "bg-primary text-white" : "text-ink hover:bg-surface-muted"
-            }`}
-          >
-            {RESPONSE_LABEL[option]}
-          </button>
-        );
-      })}
-    </div>
+      value={value ?? ""}
+      options={RSVP_OPTIONS}
+      disabled={busy}
+      onChange={(next) => onChange(next === "" ? null : next)}
+      className="shrink-0 text-sm font-bold"
+    />
   );
 }
 
@@ -169,7 +164,10 @@ function GuestStepper({
         >
           −
         </button>
-        <span aria-live="polite" className="min-w-6 text-center font-bold tabular-nums text-ink">
+        <span
+          aria-live="polite"
+          className="min-w-6 text-center font-bold tabular-nums text-ink"
+        >
           {value}
         </span>
         <button
@@ -217,7 +215,10 @@ export function HouseholdRsvpStrip({
         : "RSVP for family";
 
   const summary = household
-    .map((h) => `${h.name}: ${h.rsvp ? RESPONSE_LABEL[h.rsvp.response] : "no answer yet"}`)
+    .map(
+      (h) =>
+        `${h.name}: ${h.rsvp ? RESPONSE_LABEL[h.rsvp.response] : "no answer yet"}`,
+    )
     .join(", ");
 
   // One quiet row: the family's faces, each marked with their answer, and the
@@ -264,7 +265,11 @@ export function HouseholdRsvpStrip({
         )}
         <span className="ml-auto inline-flex items-center gap-1 font-bold text-accent group-hover:underline">
           {action}
-          <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4 fill-current">
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 20 20"
+            className="h-4 w-4 fill-current"
+          >
             <path d="M7.3 4.3a1 1 0 0 1 1.4 0l5 5a1 1 0 0 1 0 1.4l-5 5a1 1 0 0 1-1.4-1.4L11.6 10 7.3 5.7a1 1 0 0 1 0-1.4Z" />
           </svg>
         </span>
@@ -327,7 +332,9 @@ export function RsvpForOthersModal({
         canManagePublicRsvps: boolean;
       }>(`/groups/${groupId}/posts/${postId}/rsvps`, { signal }),
   });
-  const byPerson = new Map((roster.data?.rsvps ?? []).map((r) => [r.personId, r]));
+  const byPerson = new Map(
+    (roster.data?.rsvps ?? []).map((r) => [r.personId, r]),
+  );
 
   const answer = useMutation({
     mutationFn: ({
@@ -349,7 +356,8 @@ export function RsvpForOthersModal({
             method: "PUT",
             body: {
               response,
-              guestCount: response === "YES" ? (guests ?? row.rsvp?.guestCount ?? 0) : 0,
+              guestCount:
+                response === "YES" ? (guests ?? row.rsvp?.guestCount ?? 0) : 0,
               personId: row.personId,
             },
           }),
@@ -357,7 +365,8 @@ export function RsvpForOthersModal({
       setPending(row.personId);
       setError(null);
     },
-    onError: (err) => setError(err instanceof Error ? err.message : "That didn't save"),
+    onError: (err) =>
+      setError(err instanceof Error ? err.message : "That didn't save"),
     onSettled: async () => {
       setPending(null);
       await Promise.all([
@@ -375,7 +384,12 @@ export function RsvpForOthersModal({
   // Everyone the organizer has already answered for, then whoever they just looked up.
   const othersById = new Map<string, Row>();
   for (const r of roster.data?.rsvps ?? []) {
-    if (familyIds.has(r.personId) || r.personId === selfId || !r.respondedByName) continue;
+    if (
+      familyIds.has(r.personId) ||
+      r.personId === selfId ||
+      !r.respondedByName
+    )
+      continue;
     othersById.set(r.personId, {
       personId: r.personId,
       name: r.name,
@@ -391,54 +405,73 @@ export function RsvpForOthersModal({
       personId: p.id,
       name: p.name,
       thumbUrl: existing?.thumbUrl ?? null,
-      rsvp: existing ? { response: existing.response, guestCount: existing.guestCount } : null,
+      rsvp: existing
+        ? { response: existing.response, guestCount: existing.guestCount }
+        : null,
       respondedByName: existing?.respondedByName ?? null,
     });
   }
   const otherRows = [...othersById.values()];
 
-  const rowView = (row: Row) => (
-    <li key={row.personId} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
-      <span className="relative">
-        <MiniAvatar name={row.name} thumbUrl={row.thumbUrl} />
-        <StatusDot response={row.rsvp?.response ?? null} />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate font-bold text-ink">{row.name}</span>
-        <span className="block truncate text-xs text-ink-muted">
-          {row.rsvp
-            ? `${RESPONSE_LABEL[row.rsvp.response]}${
-                row.rsvp.guestCount > 0 ? ` · +${row.rsvp.guestCount}` : ""
-              }${row.respondedByName ? ` · by ${row.respondedByName}` : ""}`
-            : "No answer yet"}
-        </span>
-      </span>
-      <CompactRsvp
-        name={row.name}
-        value={row.rsvp?.response ?? null}
-        busy={pending === row.personId}
-        onChange={(response) => answer.mutate({ row, response })}
-      />
-      {row.rsvp?.response === "YES" && (
-        <GuestStepper
-          name={row.name}
-          value={row.rsvp.guestCount}
-          busy={pending === row.personId}
-          onChange={(guests) => answer.mutate({ row, response: "YES", guests })}
-        />
-      )}
-    </li>
-  );
+  const rowView = (row: Row) => {
+    // The dropdown says how they answered; this line only adds what it can't.
+    const extras = [
+      row.rsvp && row.rsvp.guestCount > 0
+        ? `+${row.rsvp.guestCount} guest${row.rsvp.guestCount === 1 ? "" : "s"}`
+        : null,
+      row.rsvp && row.respondedByName ? `by ${row.respondedByName}` : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    return (
+      <li key={row.personId} className="flex flex-col gap-y-2 py-3">
+        <div className="flex items-center gap-x-3">
+          <span className="relative shrink-0">
+            <MiniAvatar name={row.name} thumbUrl={row.thumbUrl} />
+            <StatusDot response={row.rsvp?.response ?? null} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-bold text-ink">
+              {row.name}
+            </span>
+            {extras && (
+              <span className="block truncate text-xs text-ink-muted">
+                {extras}
+              </span>
+            )}
+          </span>
+          <CompactRsvp
+            name={row.name}
+            value={row.rsvp?.response ?? null}
+            busy={pending === row.personId}
+            onChange={(response) => answer.mutate({ row, response })}
+          />
+        </div>
+        {row.rsvp?.response === "YES" && (
+          <GuestStepper
+            name={row.name}
+            value={row.rsvp.guestCount}
+            busy={pending === row.personId}
+            onChange={(guests) =>
+              answer.mutate({ row, response: "YES", guests })
+            }
+          />
+        )}
+      </li>
+    );
+  };
 
   return (
     <Modal
-      title={event.canRsvpForAnyone ? "RSVP for others" : "RSVP for your family"}
+      title={
+        event.canRsvpForAnyone ? "RSVP for others" : "RSVP for your family"
+      }
       onClose={onClose}
     >
       <div className="space-y-5">
         <p className="text-sm text-ink-muted">
-          Answer for <strong className="text-ink">{event.title}</strong>. The list of who's coming
-          shows that you answered for them.
+          Answer for <strong className="text-ink">{event.title}</strong>. The
+          list of who's coming shows that you answered for them.
         </p>
 
         {familyRows.length > 0 && (
@@ -462,7 +495,10 @@ export function RsvpForOthersModal({
               excludePersonId={selfId ?? undefined}
               onChange={(person) => {
                 if (person)
-                  setPicked((list) => [person, ...list.filter((p) => p.id !== person.id)]);
+                  setPicked((list) => [
+                    person,
+                    ...list.filter((p) => p.id !== person.id),
+                  ]);
                 // Clears the field, ready for the next name.
                 setSearch(null);
               }}
@@ -549,9 +585,14 @@ export function WhoPicker({
       <p id="who-label" className="text-sm font-bold text-ink">
         Who's this for?
       </p>
-      <div role="radiogroup" aria-labelledby="who-label" className="flex flex-wrap gap-2">
+      <div
+        role="radiogroup"
+        aria-labelledby="who-label"
+        className="flex flex-wrap gap-2"
+      >
         {chips.map((c) => {
-          const active = !searching && !pickedOther && value?.personId === c.personId;
+          const active =
+            !searching && !pickedOther && value?.personId === c.personId;
           return (
             <button
               key={c.personId ?? "me"}
