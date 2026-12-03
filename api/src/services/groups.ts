@@ -105,7 +105,7 @@ export function unseenGroupActivitySql(
     or exists (
       select 1 from group_event_rsvps r join group_posts gp on gp.id = r.post_id
        where gp.group_id = ${groupId} and ${after("r.updated_at")}
-         and r.app_user_id is distinct from ${appUserId}::uuid
+         and r.responded_by_app_user_id is distinct from ${appUserId}::uuid
     )
     or exists (
       select 1 from group_event_public_rsvps r join group_posts gp on gp.id = r.post_id
@@ -435,30 +435,34 @@ export function toGroupMemberDto(row: GroupMemberNameRow) {
 }
 
 export interface GroupEventRsvpRow {
-  app_user_id: string;
   person_id: string;
   first_name: string;
   last_name: string | null;
   photo_key: string | null;
   response: GroupRsvpResponse;
   guest_count: number;
+  responded_by_person_id: string | null;
+  responded_by_first_name: string | null;
+  responded_by_last_name: string | null;
 }
 
 /**
  * The full RSVP roster for one event post, with names -- what backs the "who
  * said yes, and how many guests" view, since `rsvpCounts` on the post itself
- * is only ever a headcount. Joined on `app_user_id`, not `person_id`: RSVPs
- * are keyed by account (`group_event_rsvps`'s primary key), the same reason
- * the mentions subquery in group-posts.ts joins the same way.
+ * is only ever a headcount. Keyed by person (V41): a parent's RSVP for a child
+ * without an account is the child's row, with the parent as who answered.
  */
 export async function loadGroupEventRsvps(
   q: Queryable,
   postId: string
 ): Promise<GroupEventRsvpRow[]> {
   const { rows } = await q.query<GroupEventRsvpRow>(
-    `select r.app_user_id, p.id as person_id, p.first_name, p.last_name, p.photo_key, r.response, r.guest_count
+    `select p.id as person_id, p.first_name, p.last_name, p.photo_key, r.response, r.guest_count,
+            bp.id as responded_by_person_id, bp.first_name as responded_by_first_name,
+            bp.last_name as responded_by_last_name
        from group_event_rsvps r
-       join persons_resolved p on p.app_user_id = r.app_user_id
+       join persons_resolved p on p.id = r.person_id
+       left join persons_resolved bp on bp.app_user_id = r.responded_by_app_user_id
       where r.post_id = $1
       order by r.response, p.first_name, p.last_name`,
     [postId]
@@ -467,14 +471,65 @@ export async function loadGroupEventRsvps(
 }
 
 export function toGroupRsvpDto(row: GroupEventRsvpRow) {
+  const byOther =
+    row.responded_by_person_id !== null &&
+    row.responded_by_person_id !== row.person_id &&
+    row.responded_by_first_name !== null;
   return {
-    appUserId: row.app_user_id,
     personId: row.person_id,
     name: fullName({ firstName: row.first_name, lastName: row.last_name }),
     thumbUrl: photoUrls(row.photo_key).thumbUrl,
     response: row.response,
     guestCount: row.guest_count,
+    respondedByName: byOther
+      ? fullName({ firstName: row.responded_by_first_name!, lastName: row.responded_by_last_name })
+      : null,
   };
+}
+
+/**
+ * Who an RSVP or sign-up entry is for: the caller, unless they named someone
+ * else. That someone must be in the parish, and either in the caller's own
+ * family or -- when `canManage`, i.e. the caller is the event's or sign-up's
+ * author, a group admin or a parish admin -- anyone at all.
+ */
+export async function resolveAnswerFor(
+  q: Queryable,
+  caller: Caller,
+  organizationId: string,
+  personId: string | undefined,
+  canManage: boolean
+): Promise<string> {
+  const target = personId ?? caller.personId;
+  if (!target) {
+    throw new HTTPException(400, { message: "Choose who this is for" });
+  }
+  if (target === caller.personId) return target;
+  await assertCanAnswerFor(q, caller, organizationId, target, canManage);
+  return target;
+}
+
+/** The check behind resolveAnswerFor, also used to change or remove someone's answer. */
+export async function assertCanAnswerFor(
+  q: Queryable,
+  caller: Caller,
+  organizationId: string,
+  personId: string,
+  canManage: boolean
+): Promise<void> {
+  if (personId === caller.personId) return;
+  const person = await one<{ family_id: string | null }>(
+    q,
+    `select family_id from persons
+      where id = $1 and organization_id = $2 and deleted_at is null`,
+    [personId, organizationId]
+  );
+  if (!person) throw new HTTPException(404, { message: "Person not found" });
+  if (canManage) return;
+  if (caller.familyId !== null && person.family_id === caller.familyId) return;
+  throw new HTTPException(403, {
+    message: "You can only answer for yourself and your family",
+  });
 }
 
 export interface PublicEventRsvpRow {

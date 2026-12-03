@@ -991,20 +991,20 @@ describe.skipIf(!hasDb)("groups", () => {
       expect(roster.body.rsvps).toEqual(
         expect.arrayContaining([
           {
-            appUserId: creator.appUserId,
             personId: creator.personId,
             name: "Cara Creator",
             thumbUrl: null,
             response: "YES",
             guestCount: 3,
+            respondedByName: null,
           },
           {
-            appUserId: member.appUserId,
             personId: member.personId,
             name: "Mo Member",
             thumbUrl: null,
             response: "MAYBE",
             guestCount: 0,
+            respondedByName: null,
           },
         ])
       );

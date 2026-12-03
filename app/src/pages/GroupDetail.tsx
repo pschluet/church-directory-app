@@ -12,6 +12,7 @@ import {
   type ReactNode,
   type SyntheticEvent,
 } from "react";
+import { HouseholdRsvpStrip } from "../components/AnswerForOthers";
 import { Navigate, useLocation, useNavigate, useParams } from "react-router";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -4117,6 +4118,12 @@ function EventBlock({
       {!cancelled && (
         <div className="space-y-3 border-t border-line bg-surface-muted/60 px-4 py-3">
           <RsvpControl event={event} postId={postId} rsvp={rsvp} />
+          <HouseholdRsvpStrip
+            event={event}
+            groupId={groupId}
+            postId={postId}
+            onChanged={onChanged}
+          />
 
           {/*
             Who is coming, and beside it the share actions in plain sight -- in
@@ -4227,7 +4234,7 @@ export function RsvpListModal({
                   </p>
                   <ul className="space-y-1">
                     {rows.map((row) => (
-                      <li key={row.appUserId} className="flex items-center gap-2 text-ink">
+                      <li key={row.personId} className="flex items-center gap-2 text-ink">
                         <Link
                           to={`/people/${row.personId}`}
                           aria-hidden="true"
@@ -4251,6 +4258,11 @@ export function RsvpListModal({
                             <span className="text-ink-muted">
                               {" "}
                               +{row.guestCount} {row.guestCount === 1 ? "guest" : "guests"}
+                            </span>
+                          )}
+                          {row.respondedByName && (
+                            <span className="block text-xs text-ink-muted">
+                              RSVP'd by {row.respondedByName}
                             </span>
                           )}
                         </span>

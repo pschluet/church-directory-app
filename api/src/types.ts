@@ -1302,6 +1302,11 @@ export const signupEntryCreateSchema = z
     writeIn: z.string().trim().min(1).max(GROUP_SIGNUP_SLOT_LABEL_MAX).optional(),
     quantity: z.number().int().min(1).max(GROUP_SIGNUP_MAX_CAPACITY).default(1),
     note: trimmedOptional(GROUP_SIGNUP_NOTE_MAX),
+    /**
+     * Whom the entry is for, when not the caller: someone in their family, or
+     * -- for the organizer and moderators -- anyone in the parish.
+     */
+    personId: uuidSchema.optional(),
   })
   .refine((v) => Boolean(v.slotId) !== Boolean(v.writeIn), {
     message: "Pick a slot or name what you are bringing",
@@ -1420,6 +1425,12 @@ export type GroupPostUpdate = z.infer<typeof groupPostUpdateSchema>;
 export const groupRsvpSchema = z.object({
   response: groupRsvpResponseSchema,
   guestCount: z.number().int().min(0).max(50).default(0),
+  /**
+   * Whom the RSVP is for, when not the caller: someone in their family, or --
+   * for the event's author, group admins and parish admins -- anyone in the
+   * parish.
+   */
+  personId: uuidSchema.optional(),
 });
 export type GroupRsvp = z.infer<typeof groupRsvpSchema>;
 
@@ -1570,6 +1581,27 @@ export interface GroupEventDto {
   shareToken: string;
   /** Whether the share page is open to people without an account. */
   publicRsvpEnabled: boolean;
+  /**
+   * The caller's family, less the caller, each with their RSVP: the people
+   * anyone may answer for besides themselves.
+   */
+  household: HouseholdRsvpDto[];
+  /**
+   * The event's author, a group admin or a parish admin -- who may RSVP for
+   * anyone in the parish, not only themselves and their family.
+   */
+  canRsvpForAnyone: boolean;
+}
+
+/** Someone in the caller's family, as the "answer for" pickers show them. */
+export interface HouseholdMemberDto {
+  personId: string;
+  name: string;
+  thumbUrl: string | null;
+}
+
+export interface HouseholdRsvpDto extends HouseholdMemberDto {
+  rsvp: { response: GroupRsvpResponse; guestCount: number } | null;
 }
 
 /**
@@ -1658,12 +1690,13 @@ export interface EventTokenTargetDto {
  * only surfaces it there.
  */
 export interface GroupEventRsvpDto {
-  appUserId: string;
   personId: string;
   name: string;
   thumbUrl: string | null;
   response: GroupRsvpResponse;
   guestCount: number;
+  /** Who answered, when it was somebody other than the person -- family or the organizer. */
+  respondedByName: string | null;
 }
 
 export interface GroupPollVoterDto {
@@ -1698,11 +1731,17 @@ export interface SignupEntryDto {
   quantity: number;
   note: string | null;
   isPublic: boolean;
-  /** Whether this is the caller's own entry -- what shows Change and Remove. */
+  /** Whether this is the caller's own entry. */
   isMine: boolean;
+  /** Someone in the caller's family, whom the caller may sign up and change. */
+  isFamily: boolean;
   /** Public entries only, and only for the organizer and moderators. */
   email: string | null;
+  /** Yours, your family's, or -- for the organizer and moderators -- anyone's member entry. */
+  canEdit: boolean;
   canRemove: boolean;
+  /** Who signed this person up, when it was somebody else. */
+  signedUpByName: string | null;
 }
 
 export interface SignupSlotDto {
@@ -1738,8 +1777,13 @@ export interface GroupSignupDto {
   closed: boolean;
   /** The organizer's slots in order, then write-ins in the order they were added. */
   slots: SignupSlotDto[];
-  /** Organizer or moderator: may see public addresses and remove anyone's entry. */
+  /**
+   * Organizer or moderator: may see public addresses, sign anyone in the
+   * parish up, and change or remove anyone's entry.
+   */
   canManage: boolean;
+  /** The caller's family, less the caller -- whom anyone may sign up besides themselves. */
+  household: HouseholdMemberDto[];
 }
 
 /** An entry as the public page shows it: what, never who. */

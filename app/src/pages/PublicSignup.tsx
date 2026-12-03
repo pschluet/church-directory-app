@@ -216,6 +216,7 @@ function PublicSignupPage({
           name: null,
           personId: null,
           isMine: e.id in tokens,
+          canEdit: e.id in tokens,
           canRemove: e.id in tokens,
         })),
       })),

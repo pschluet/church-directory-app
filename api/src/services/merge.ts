@@ -152,6 +152,29 @@ export async function mergePersons(
       duplicatePersonId,
       accountPersonId,
     ]);
+    // RSVPs and sign-up entries are a person's (V41) -- a parent may have
+    // answered for the duplicate before it was merged. Where both records
+    // answered the same event or took the same slot, the survivor's own stands.
+    await tx.query(
+      `delete from group_event_rsvps d
+        using group_event_rsvps a
+        where d.person_id = $1 and a.person_id = $2 and a.post_id = d.post_id`,
+      [duplicatePersonId, accountPersonId]
+    );
+    await tx.query("update group_event_rsvps set person_id = $2 where person_id = $1", [
+      duplicatePersonId,
+      accountPersonId,
+    ]);
+    await tx.query(
+      `delete from group_signup_entries d
+        using group_signup_entries a
+        where d.person_id = $1 and a.person_id = $2 and a.slot_id = d.slot_id`,
+      [duplicatePersonId, accountPersonId]
+    );
+    await tx.query("update group_signup_entries set person_id = $2 where person_id = $1", [
+      duplicatePersonId,
+      accountPersonId,
+    ]);
 
     // --- 4. Anyone inheriting *from* the duplicate. ---------------------
     // Re-pointed rather than cleared: a child who took the duplicate's surname

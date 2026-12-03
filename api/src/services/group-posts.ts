@@ -29,6 +29,39 @@ import {
  * trip and without every other caller's `$N` numbering having to shift around
  * it.
  */
+/**
+ * The caller's family, less the caller -- the people anyone may RSVP or sign
+ * up for besides themselves -- with each one's RSVP to this post when it is an
+ * event. Only for events and sign-ups, the two kinds you can answer for
+ * someone, and only family in the group's own parish (a super admin looking
+ * at another parish has no family there).
+ */
+const HOUSEHOLD_SUBSELECT = `(
+           case when p.kind in ('EVENT', 'SIGNUP') then (
+             select coalesce(
+                      json_agg(
+                        json_build_object(
+                          'personId', fp.id,
+                          'firstName', fp.first_name,
+                          'lastName', fp.last_name,
+                          'photoKey', fp.photo_key,
+                          'response', fr.response,
+                          'guestCount', fr.guest_count
+                        )
+                        order by fp.family_order nulls last, fp.first_name, fp.id
+                      ),
+                      '[]'::json
+                    )
+               from persons me
+               join persons_resolved fp
+                 on fp.family_id = me.family_id and fp.id <> me.id and fp.deleted_at is null
+               left join group_event_rsvps fr on fr.post_id = p.id and fr.person_id = fp.id
+              where me.app_user_id = $1
+                and me.deleted_at is null
+                and fp.organization_id = (select hg.organization_id from groups hg where hg.id = p.group_id)
+           ) end
+         )`;
+
 export const GROUP_POST_SELECT = `
   select p.id,
          p.group_id,
@@ -133,10 +166,11 @@ export const GROUP_POST_SELECT = `
             from group_event_rsvps r where r.post_id = p.id) as rsvp_no,
          (select count(*) filter (where r.response = 'MAYBE')::int
             from group_event_rsvps r where r.post_id = p.id) as rsvp_maybe,
-         (select r.response from group_event_rsvps r
-           where r.post_id = p.id and r.app_user_id = $1) as my_rsvp_response,
-         (select r.guest_count from group_event_rsvps r
-           where r.post_id = p.id and r.app_user_id = $1) as my_rsvp_guest_count,
+         (select r.response from group_event_rsvps r join persons me on me.id = r.person_id
+           where r.post_id = p.id and me.app_user_id = $1) as my_rsvp_response,
+         (select r.guest_count from group_event_rsvps r join persons me on me.id = r.person_id
+           where r.post_id = p.id and me.app_user_id = $1) as my_rsvp_guest_count,
+         ${HOUSEHOLD_SUBSELECT} as caller_household,
          (select coalesce(sum(1 + pr.guest_count), 0)::int
             from group_event_public_rsvps pr where pr.post_id = p.id) as rsvp_public_attending
     from group_posts p
@@ -208,6 +242,8 @@ export interface GroupPostRow extends SignupColumnsRow {
   rsvp_maybe: number;
   my_rsvp_response: GroupRsvpResponse | null;
   my_rsvp_guest_count: number | null;
+  /** Null for a post that is neither an event nor a sign-up. */
+  caller_household: HouseholdRow[] | null;
   rsvp_public_attending: number;
 }
 
@@ -237,6 +273,15 @@ function toIsoDate(value: Date | string): string {
 }
 
 /** HH:MM, trimming the seconds Postgres's `time` type returns. */
+export interface HouseholdRow {
+  personId: string;
+  firstName: string;
+  lastName: string | null;
+  photoKey: string | null;
+  response: GroupRsvpResponse | null;
+  guestCount: number | null;
+}
+
 function toHm(value: string | null): string | null {
   return value ? value.slice(0, 5) : null;
 }
@@ -248,6 +293,10 @@ export function toGroupPostDto(
 ): GroupPostDto {
   const isMine = callerPersonId !== null && callerPersonId === row.author_person_id;
   const isDeleted = row.deleted_at !== null;
+  // The event's or sign-up's author, a group admin, or a parish admin: may
+  // answer for anyone in the parish, not only themselves and their family.
+  const canManage = isMine || access.canModerate;
+  const household = row.caller_household ?? [];
 
   return {
     id: row.id,
@@ -295,6 +344,16 @@ export function toGroupPostDto(
                 : null,
             shareToken: row.share_token ?? "",
             publicRsvpEnabled: row.public_rsvp_enabled === true,
+            household: household.map((h) => ({
+              personId: h.personId,
+              name: fullName({ firstName: h.firstName, lastName: h.lastName }),
+              thumbUrl: photoUrls(h.photoKey).thumbUrl,
+              rsvp:
+                h.response !== null
+                  ? { response: h.response, guestCount: h.guestCount ?? 0 }
+                  : null,
+            })),
+            canRsvpForAnyone: canManage,
           }
         : null,
     // A deleted poll is gone entirely, as a deleted message's text is.
@@ -321,7 +380,8 @@ export function toGroupPostDto(
       row.kind === "SIGNUP" && row.signup_title !== null && !isDeleted
         ? toGroupSignupDto(row, {
             callerPersonId,
-            canManage: isMine || access.canModerate,
+            household,
+            canManage,
             deleted: isDeleted,
           })
         : null,

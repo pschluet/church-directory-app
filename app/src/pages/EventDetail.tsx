@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { HouseholdRsvpStrip } from "../components/AnswerForOthers";
 import { Navigate, useLocation, useParams } from "react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { GroupDto, GroupEventRsvpDto, GroupPostDto, PublicEventRsvpDto } from "@shared";
@@ -545,6 +546,15 @@ function RsvpPanel({
       <div className="mt-4">
         <RsvpControl event={event} postId={postId} rsvp={rsvp} large />
       </div>
+      <div className="mt-4">
+        <HouseholdRsvpStrip
+          event={event}
+          groupId={groupId}
+          postId={postId}
+          onChanged={onChanged}
+          large
+        />
+      </div>
       <button
         type="button"
         onClick={() => setShowRoster(true)}
@@ -553,7 +563,7 @@ function RsvpPanel({
         {faces.length > 0 ? (
           <span aria-hidden="true" className="flex -space-x-2">
             {faces.map((face) => (
-              <span key={face.appUserId} className="rounded-full ring-2 ring-surface">
+              <span key={face.personId} className="rounded-full ring-2 ring-surface">
                 <Avatar
                   thumbUrl={face.thumbUrl}
                   person={{ firstName: face.name, lastName: null }}

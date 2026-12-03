@@ -1,6 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { HTTPException } from "hono/http-exception";
 import { one, type Queryable } from "../db";
+import { photoUrls } from "../photos";
+import type { HouseholdRow } from "./group-posts";
 import {
   fullName,
   type GroupSignupDto,
@@ -51,8 +53,10 @@ export function signupSlotsSubselect(postIdExpr: string): string {
                             json_agg(
                               json_build_object(
                                 'id', e.id,
-                                'appUserId', e.app_user_id,
                                 'personId', ep.id,
+                                'signedUpByPersonId', bp.id,
+                                'signedUpByFirstName', bp.first_name,
+                                'signedUpByLastName', bp.last_name,
                                 'firstName', coalesce(ep.first_name, e.first_name),
                                 'lastName', coalesce(ep.last_name, e.last_name),
                                 'email', e.email,
@@ -64,7 +68,8 @@ export function signupSlotsSubselect(postIdExpr: string): string {
                             '[]'::json
                           )
                      from group_signup_entries e
-                     left join persons_resolved ep on ep.app_user_id = e.app_user_id
+                     left join persons_resolved ep on ep.id = e.person_id
+                     left join persons_resolved bp on bp.app_user_id = e.signed_up_by_app_user_id
                     where e.slot_id = s.id
                  )
                )
@@ -100,8 +105,12 @@ export const SIGNUP_COLUMNS = `
 
 export interface SignupEntryRow {
   id: string;
-  appUserId: string | null;
+  /** Null for a stranger's entry through the public page. */
   personId: string | null;
+  /** Who wrote the entry -- the person themselves, family, or an organizer. */
+  signedUpByPersonId: string | null;
+  signedUpByFirstName: string | null;
+  signedUpByLastName: string | null;
   firstName: string | null;
   lastName: string | null;
   email: string | null;
@@ -151,10 +160,17 @@ function taken(slot: SignupSlotRow): number {
 
 export function toGroupSignupDto(
   row: SignupColumnsRow,
-  options: { callerPersonId: string | null; canManage: boolean; deleted: boolean }
+  options: {
+    callerPersonId: string | null;
+    /** The caller's family, less the caller (see group-posts.ts). */
+    household: HouseholdRow[];
+    canManage: boolean;
+    deleted: boolean;
+  }
 ): GroupSignupDto {
   const closed = options.deleted || row.signup_past_close === true;
   const slots = row.signup_slots ?? [];
+  const householdIds = new Set(options.household.map((h) => h.personId));
   return {
     title: row.signup_title ?? "",
     description: row.signup_description,
@@ -180,6 +196,11 @@ export function toGroupSignupDto(
     closesOn: toIsoDate(row.signup_closes_on),
     closed,
     canManage: options.canManage,
+    household: options.household.map((h) => ({
+      personId: h.personId,
+      name: fullName({ firstName: h.firstName, lastName: h.lastName }),
+      thumbUrl: photoUrls(h.photoKey).thumbUrl,
+    })),
     slots: slots.map(
       (slot): SignupSlotDto => ({
         id: slot.id,
@@ -191,7 +212,13 @@ export function toGroupSignupDto(
         closed: closed || slot.past,
         entries: slot.entries.map((e) => {
           const isMine = e.personId !== null && e.personId === options.callerPersonId;
-          const isPublic = e.appUserId === null;
+          const isPublic = e.personId === null;
+          const isFamily = e.personId !== null && householdIds.has(e.personId);
+          const byOther =
+            !isPublic &&
+            e.signedUpByPersonId !== null &&
+            e.signedUpByPersonId !== e.personId &&
+            e.signedUpByFirstName !== null;
           return {
             id: e.id,
             personId: e.personId,
@@ -200,8 +227,15 @@ export function toGroupSignupDto(
             note: e.note,
             isPublic,
             isMine,
+            isFamily,
             email: isPublic && options.canManage ? e.email : null,
-            canRemove: isMine || options.canManage,
+            // Changing it is for whoever could have signed this person up:
+            // themselves, their family, or the organizer.
+            canEdit: !isPublic && (isMine || isFamily || options.canManage),
+            canRemove: isMine || isFamily || options.canManage,
+            signedUpByName: byOther
+              ? fullName({ firstName: e.signedUpByFirstName!, lastName: e.signedUpByLastName })
+              : null,
           };
         }),
       })
@@ -474,7 +508,7 @@ async function assertWriteInFree(
 }
 
 export type EntryOwner =
-  | { appUserId: string }
+  | { personId: string; signedUpByAppUserId: string }
   | { firstName: string; lastName: string; email: string; editTokenHash: string };
 
 /** Signs somebody up. Returns the new entry's id. Call inside a transaction. */
@@ -523,18 +557,20 @@ export async function createSignupEntry(
     slotId = slot.id;
   }
 
-  const isMember = "appUserId" in owner;
+  const isMember = "personId" in owner;
   try {
     const created = await one<{ id: string }>(
       tx,
       `insert into group_signup_entries
-         (post_id, slot_id, app_user_id, first_name, last_name, email, edit_token_hash, quantity, note)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         (post_id, slot_id, person_id, signed_up_by_app_user_id, first_name, last_name, email,
+          edit_token_hash, quantity, note)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        returning id`,
       [
         signup.post_id,
         slotId,
-        isMember ? owner.appUserId : null,
+        isMember ? owner.personId : null,
+        isMember ? owner.signedUpByAppUserId : null,
         isMember ? null : owner.firstName,
         isMember ? null : owner.lastName,
         isMember ? null : owner.email,
@@ -547,7 +583,9 @@ export async function createSignupEntry(
   } catch (err) {
     if ((err as { code?: string }).code === "23505") {
       throw new HTTPException(409, {
-        message: "You have already signed up for that -- change your entry instead",
+        message: isMember
+          ? "Already signed up for that -- change that entry instead"
+          : "You have already signed up for that -- change your entry instead",
       });
     }
     throw err;
@@ -557,7 +595,7 @@ export async function createSignupEntry(
 export interface EntryState {
   id: string;
   slot_id: string;
-  app_user_id: string | null;
+  person_id: string | null;
   edit_token_hash: string | null;
   is_write_in: boolean;
 }
@@ -569,7 +607,7 @@ export async function loadEntry(
 ): Promise<EntryState> {
   const entry = await one<EntryState>(
     tx,
-    `select e.id, e.slot_id, e.app_user_id, e.edit_token_hash, s.is_write_in
+    `select e.id, e.slot_id, e.person_id, e.edit_token_hash, s.is_write_in
        from group_signup_entries e
        join group_signup_slots s on s.id = e.slot_id
       where e.id = $1 and e.post_id = $2`,
