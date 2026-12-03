@@ -132,6 +132,60 @@ function CompactRsvp({
   );
 }
 
+/** Most guests one RSVP may bring, as groupRsvpSchema allows. */
+const MAX_GUESTS = 50;
+
+/**
+ * How many guests someone who is going brings -- the same − n + as your own
+ * "My guests", on a line of its own under their answer.
+ */
+function GuestStepper({
+  name,
+  value,
+  busy,
+  onChange,
+}: {
+  name: string;
+  value: number;
+  busy: boolean;
+  onChange: (guests: number) => void;
+}) {
+  const step =
+    "inline-flex size-8 items-center justify-center text-base font-bold text-ink transition hover:bg-surface-muted disabled:text-ink-muted/50";
+  return (
+    <div className="flex w-full items-center justify-end gap-2 text-sm text-ink-muted">
+      <span>Guests</span>
+      <div
+        role="group"
+        aria-label={`Guests for ${name}`}
+        className="inline-flex items-center overflow-hidden rounded-full border border-line bg-surface"
+      >
+        <button
+          type="button"
+          aria-label={`Fewer guests for ${name}`}
+          disabled={busy || value <= 0}
+          onClick={() => onChange(value - 1)}
+          className={step}
+        >
+          −
+        </button>
+        <span aria-live="polite" className="min-w-6 text-center font-bold tabular-nums text-ink">
+          {value}
+        </span>
+        <button
+          type="button"
+          aria-label={`More guests for ${name}`}
+          disabled={busy || value >= MAX_GUESTS}
+          onClick={() => onChange(value + 1)}
+          className={step}
+        >
+          +
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /**
  * Under the event's own RSVP control: your family as a row of faces, each
  * marked with how they answered, and the way in to answer for them -- or, for
@@ -276,7 +330,16 @@ export function RsvpForOthersModal({
   const byPerson = new Map((roster.data?.rsvps ?? []).map((r) => [r.personId, r]));
 
   const answer = useMutation({
-    mutationFn: ({ row, response }: { row: Row; response: GroupRsvpResponse | null }) =>
+    mutationFn: ({
+      row,
+      response,
+      guests,
+    }: {
+      row: Row;
+      response: GroupRsvpResponse | null;
+      /** A new guest count; otherwise whatever they already had. */
+      guests?: number;
+    }) =>
       response === null
         ? api(`/groups/${groupId}/posts/${postId}/rsvp`, {
             method: "DELETE",
@@ -286,7 +349,7 @@ export function RsvpForOthersModal({
             method: "PUT",
             body: {
               response,
-              guestCount: response === "YES" ? (row.rsvp?.guestCount ?? 0) : 0,
+              guestCount: response === "YES" ? (guests ?? row.rsvp?.guestCount ?? 0) : 0,
               personId: row.personId,
             },
           }),
@@ -356,6 +419,14 @@ export function RsvpForOthersModal({
         busy={pending === row.personId}
         onChange={(response) => answer.mutate({ row, response })}
       />
+      {row.rsvp?.response === "YES" && (
+        <GuestStepper
+          name={row.name}
+          value={row.rsvp.guestCount}
+          busy={pending === row.personId}
+          onChange={(guests) => answer.mutate({ row, response: "YES", guests })}
+        />
+      )}
     </li>
   );
 

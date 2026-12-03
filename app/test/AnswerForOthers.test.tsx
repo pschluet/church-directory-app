@@ -94,6 +94,24 @@ describe("HouseholdRsvpStrip", () => {
     });
   });
 
+  it("sets guests for a family member who is going, and only then", async () => {
+    renderStrip(event());
+    await userEvent.click(screen.getByRole("button", { name: /RSVP for family/ }));
+    const dialog = screen.getByRole("dialog", { name: "RSVP for your family" });
+    // Sal has not answered, so has no guests to set.
+    expect(
+      within(dialog).queryByRole("group", { name: "Guests for Sal Lee" })
+    ).not.toBeInTheDocument();
+
+    const kit = within(dialog).getByRole("group", { name: "Guests for Kit Lee" });
+    expect(within(kit).getByRole("button", { name: "Fewer guests for Kit Lee" })).toBeDisabled();
+    await userEvent.click(within(kit).getByRole("button", { name: "More guests for Kit Lee" }));
+    expect(apiMock).toHaveBeenCalledWith("/groups/g1/posts/p1/rsvp", {
+      method: "PUT",
+      body: { response: "YES", guestCount: 1, personId: "person-kit" },
+    });
+  });
+
   it("offers the organizer a search for anyone in the parish", async () => {
     renderStrip(event({ household: [], canRsvpForAnyone: true }));
     await userEvent.click(screen.getByRole("button", { name: "RSVP for someone else" }));
