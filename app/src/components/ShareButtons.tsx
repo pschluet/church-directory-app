@@ -53,9 +53,10 @@ const FLYER_ICON =
   "M5 2h7.6L16 5.4V17a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Zm1 1.6v12.8h8.4V6.2h-2.6a.8.8 0 0 1-.8-.8V3.6H6Zm1.6 6.2h4.8a.8.8 0 0 1 0 1.6H7.6a.8.8 0 0 1 0-1.6Zm0 3h4.8a.8.8 0 0 1 0 1.6H7.6a.8.8 0 0 1 0-1.6Z";
 
 /**
- * Copy link, QR code and PDF flyer as a row of three icons, no words -- the
- * names are on each button for screen readers and as a hover tooltip. Copying
- * says so with the app's toast, since there is no label left to change.
+ * Copy link, QR code and PDF flyer as three icons spread evenly across the
+ * width, no words -- the names are on each button for screen readers and as a
+ * hover tooltip. Copying says so with the app's toast, since there is no label
+ * left to change.
  */
 export function ShareButtons({ share, size = "sm" }: { share: ShareControls; size?: "sm" | "lg" }) {
   const buttonClass = `inline-flex ${
@@ -68,8 +69,8 @@ export function ShareButtons({ share, size = "sm" }: { share: ShareControls; siz
     { label: "PDF flyer", icon: FLYER_ICON, onClick: share.printFlyer },
   ];
   return (
-    <div>
-      <div className="flex flex-nowrap items-center gap-2">
+    <div className="w-full">
+      <div className="flex flex-nowrap items-center justify-evenly">
         {buttons.map((b) => (
           <button
             key={b.label}
