@@ -28,6 +28,12 @@
   --color-primary-light: #d4564a;
   --color-accent: #b88c51;
   --color-accent-light: #d9c19b;
+  /*
+   * A lighter, warmer gold for filled buttons with white icons on them (the
+   * share row's circles). Between `accent` and `accent-light`: bright enough
+   * not to read as bronze, dark enough that the white icon still stands out.
+   */
+  --color-accent-bright: #cfa968;
   --color-ink: #333333;
   --color-ink-muted: #6b6b6b;
   --color-surface: #ffffff;
