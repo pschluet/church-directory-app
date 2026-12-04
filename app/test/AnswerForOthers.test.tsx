@@ -47,10 +47,16 @@ function event(overrides: Partial<EventDto> = {}): EventDto {
   };
 }
 
-function renderStrip(value: EventDto) {
+function renderStrip(value: EventDto, compact = false) {
   const onChanged = vi.fn().mockResolvedValue(undefined);
   renderWithProviders(
-    <HouseholdRsvpStrip event={value} groupId="g1" postId="p1" onChanged={onChanged} />
+    <HouseholdRsvpStrip
+      event={value}
+      groupId="g1"
+      postId="p1"
+      onChanged={onChanged}
+      compact={compact}
+    />
   );
   return { onChanged };
 }
@@ -134,5 +140,12 @@ describe("HouseholdRsvpStrip", () => {
     await userEvent.click(screen.getByRole("button", { name: "RSVP for someone else" }));
     const dialog = screen.getByRole("dialog", { name: "RSVP for others" });
     expect(within(dialog).getByRole("combobox", { name: "Add someone" })).toBeInTheDocument();
+  });
+
+  it("is a link-sized button on a card, opening the same dialog", async () => {
+    renderStrip(event(), true);
+    expect(screen.queryByText(/answered/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /RSVP for family/ }));
+    expect(screen.getByRole("dialog", { name: "RSVP for your family" })).toBeInTheDocument();
   });
 });

@@ -196,12 +196,18 @@ export function HouseholdRsvpStrip({
   postId,
   onChanged,
   large = false,
+  compact = false,
 }: {
   event: EventDto;
   groupId: string;
   postId: string;
   onChanged: () => Promise<unknown>;
   large?: boolean;
+  /**
+   * A feed card's version: no box, just small faces and the way in as a link,
+   * so a list of events is not a list of family strips.
+   */
+  compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const household = event.household ?? [];
@@ -224,6 +230,48 @@ export function HouseholdRsvpStrip({
   const summary = household
     .map((h) => `${h.name}: ${h.rsvp ? RESPONSE_LABEL[h.rsvp.response] : "no answer yet"}`)
     .join(", ");
+
+  const modal = open && (
+    <RsvpForOthersModal
+      event={event}
+      groupId={groupId}
+      postId={postId}
+      onChanged={onChanged}
+      onClose={() => setOpen(false)}
+    />
+  );
+
+  if (compact) {
+    const compactFaces = household.slice(0, 4);
+    return (
+      <>
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label={household.length > 0 ? `${action}. ${summary}` : action}
+          className="group inline-flex max-w-full items-center gap-2 rounded-md text-sm font-bold text-accent focus-visible:outline-2 focus-visible:outline-accent"
+        >
+          {compactFaces.length > 0 && (
+            <span aria-hidden="true" className="flex shrink-0 -space-x-1.5">
+              {compactFaces.map((h) => (
+                <span
+                  key={h.personId}
+                  className={`relative rounded-full ring-2 ring-surface ${h.rsvp ? "" : "opacity-55 grayscale"}`}
+                >
+                  <MiniAvatar name={h.name} thumbUrl={h.thumbUrl} size="xs" />
+                </span>
+              ))}
+            </span>
+          )}
+          <span className="truncate group-hover:underline">{action}</span>
+          <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4 shrink-0 fill-current">
+            <path d="M7.3 4.3a1 1 0 0 1 1.4 0l5 5a1 1 0 0 1 0 1.4l-5 5a1 1 0 0 1-1.4-1.4L11.6 10 7.3 5.7a1 1 0 0 1 0-1.4Z" />
+          </svg>
+        </button>
+        {modal}
+      </>
+    );
+  }
 
   // One quiet row: the family's faces, each marked with their answer, and the
   // way in. The whole row is the button -- there is only one thing to do here.
@@ -284,15 +332,7 @@ export function HouseholdRsvpStrip({
           </svg>
         </span>
       </button>
-      {open && (
-        <RsvpForOthersModal
-          event={event}
-          groupId={groupId}
-          postId={postId}
-          onChanged={onChanged}
-          onClose={() => setOpen(false)}
-        />
-      )}
+      {modal}
     </>
   );
 }
