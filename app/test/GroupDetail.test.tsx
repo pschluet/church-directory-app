@@ -18,7 +18,12 @@ import { ApiError } from "../src/lib/api";
 import { NavStackProvider } from "../src/components/NavStack";
 import { localDayIso } from "../src/lib/format";
 import { resetRecentReactions } from "../src/lib/emoji";
-import { GroupDetail, groupTabPath, tabFromPathname } from "../src/pages/GroupDetail";
+import {
+  eventSections,
+  GroupDetail,
+  groupTabPath,
+  tabFromPathname,
+} from "../src/pages/GroupDetail";
 import { EventDetail } from "../src/pages/EventDetail";
 import { SignupDetail } from "../src/pages/SignupDetail";
 import type { GroupAttachmentPicker } from "../src/components/useGroupAttachmentPicker";
@@ -1821,7 +1826,8 @@ describe("GroupDetail", () => {
       );
       expect(screen.getByText("Bring a dish")).toBeInTheDocument();
       expect(
-        screen.getByRole("button", { name: /3 going · 2 maybe · 1 not going/ })
+        // Who said no is in the roster, not on the card.
+        screen.getByRole("button", { name: "3 going · 2 maybe" })
       ).toBeInTheDocument();
     });
 
@@ -1931,7 +1937,8 @@ describe("GroupDetail", () => {
       });
       renderPage();
       await screen.findByRole("heading", { name: "Parish Potluck" });
-      expect(screen.getByText("Today")).toBeInTheDocument();
+      // On the date tile's band, in place of the month; no badge repeating it.
+      expect(screen.getAllByText("Today")).toHaveLength(1);
     });
 
     it("RSVPs from a segmented control, and steps the guest count", async () => {
@@ -1951,7 +1958,8 @@ describe("GroupDetail", () => {
         "true"
       );
       // Your own guests, not the event's total.
-      expect(screen.getByText("My guests")).toBeInTheDocument();
+      expect(screen.getByText("Bringing")).toBeInTheDocument();
+      expect(screen.getByText("+1 guest")).toBeInTheDocument();
 
       await userEvent.click(screen.getByRole("button", { name: "More guests" }));
       await waitFor(() =>
@@ -2024,7 +2032,13 @@ describe("GroupDetail", () => {
       await screen.findByRole("heading", { name: "Still On" });
 
       expect(screen.getByRole("heading", { name: "Called Off" })).toBeInTheDocument();
-      expect(screen.getByText("Cancelled")).toBeInTheDocument();
+      // Its badge, and a section of its own after what is still on.
+      const sections = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+      expect(sections[sections.length - 1]).toBe("Cancelled1");
+      expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
+        "Still On",
+        "Called Off",
+      ]);
       // RSVP controls only on the event that is still on.
       expect(screen.getAllByRole("group", { name: "Your RSVP" })).toHaveLength(1);
     });
@@ -2051,9 +2065,84 @@ describe("GroupDetail", () => {
 
       const titles = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
       expect(titles).toEqual(["Soon", "Later", "Old", "Older"]);
-      expect(screen.getByRole("heading", { name: /Upcoming/ })).toBeInTheDocument();
-      expect(screen.getByRole("heading", { name: /Past/ })).toBeInTheDocument();
-      expect(screen.getAllByText(/Posted by/)).toHaveLength(4);
+      expect(screen.getByRole("heading", { name: /^Past/ })).toBeInTheDocument();
+      // An event's card leaves who posted it to the event's page.
+      expect(screen.queryByText(/Posted by/)).toBeNull();
+    });
+
+    it("shows a past event as a record: how many went, nothing to answer or share", async () => {
+      const old = event({ title: "Old", eventDate: "2020-02-01" }, "e-old");
+      apiMock.mockImplementation((path: string) => {
+        if (path === "/groups/g1") return Promise.resolve(group());
+        if (path === "/groups/g1/live") return Promise.resolve({ activityAt: "x", typing: [] });
+        if (path === "/groups/g1/events") return Promise.resolve({ events: [old] });
+        return Promise.resolve({ pages: [], posts: [], nextCursor: null });
+      });
+      renderPage();
+      await openSection("Events");
+      await screen.findByRole("heading", { name: "Old" });
+      expect(screen.getByRole("button", { name: "3 went" })).toBeInTheDocument();
+      expect(screen.queryByRole("group", { name: "Your RSVP" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Share" })).toBeNull();
+      expect(screen.queryByText("Bring a dish")).toBeNull();
+    });
+
+    it("groups upcoming events by when they are", () => {
+      const at = (title: string, eventDate: string) => event({ title, eventDate }, title);
+      const sections = eventSections(
+        [
+          at("Feb", "2027-02-03"),
+          at("Late Dec", "2026-12-28"),
+          at("Jan", "2027-01-10"),
+          at("Sat", "2026-12-05"),
+          at("Today", "2026-12-04"),
+          at("Gone", "2026-11-01"),
+          { ...at("Off", "2026-12-06"), deletedAt: "2026-12-01T00:00:00.000Z" },
+        ],
+        "2026-12-04"
+      );
+      expect(sections.map((s) => [s.title, s.posts.map((p) => p.event?.title)])).toEqual([
+        ["This week", ["Today", "Sat"]],
+        ["Later this month", ["Late Dec"]],
+        [
+          new Date(2027, 0, 10).toLocaleDateString(undefined, { month: "long", year: "numeric" }),
+          ["Jan"],
+        ],
+        [
+          new Date(2027, 1, 3).toLocaleDateString(undefined, { month: "long", year: "numeric" }),
+          ["Feb"],
+        ],
+        ["Cancelled", ["Off"]],
+        ["Past", ["Gone"]],
+      ]);
+    });
+
+    it("posts a new event from the Events tab", async () => {
+      apiMock.mockImplementation((path: string) => {
+        if (path === "/groups/g1") return Promise.resolve(group());
+        if (path === "/groups/g1/live") return Promise.resolve({ activityAt: "x", typing: [] });
+        if (path === "/groups/g1/events") return Promise.resolve({ events: [] });
+        return Promise.resolve({ pages: [], posts: [], nextCursor: null });
+      });
+      renderPage();
+      await openSection("Events");
+      expect(await screen.findByText("No events yet")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "New event" }));
+      expect(await screen.findByRole("dialog", { name: "New event" })).toBeInTheDocument();
+    });
+
+    it("clears your RSVP with the Clear button", async () => {
+      stub({
+        pages: [
+          { posts: [event({ myRsvp: { response: "MAYBE", guestCount: 0 } })], nextCursor: null },
+        ],
+      });
+      renderPage();
+      await screen.findByRole("heading", { name: "Parish Potluck" });
+      await userEvent.click(screen.getByRole("button", { name: "Clear" }));
+      await waitFor(() =>
+        expect(apiMock).toHaveBeenCalledWith("/groups/g1/posts/e1/rsvp", { method: "DELETE" })
+      );
     });
   });
 
@@ -3507,7 +3596,7 @@ describe("GroupDetail", () => {
         stubEvent();
         renderPage("/groups/g1/events");
         expect(await screen.findByRole("button", { name: "Section: Events" })).toBeInTheDocument();
-        expect(await screen.findByRole("heading", { name: /Upcoming/ })).toBeInTheDocument();
+        expect(await screen.findByRole("heading", { name: "Parish Picnic" })).toBeInTheDocument();
       });
 
       it("replaces rather than pushes when switching tabs", async () => {
@@ -3606,7 +3695,7 @@ describe("GroupDetail", () => {
         });
         renderPage();
         const summary = await screen.findByRole("button", {
-          name: "1 going · 0 maybe · 0 not going · 3 via link",
+          name: "4 going",
         });
         await userEvent.click(summary);
         const dialog = await screen.findByRole("dialog", { name: "Who's RSVP'd" });
@@ -3698,19 +3787,21 @@ describe("GroupDetail", () => {
         stubEvent();
         renderPage();
         await screen.findByRole("heading", { name: "Parish Picnic" });
-        expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "QR code" })).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "PDF flyer" })).toBeInTheDocument();
+        await userEvent.click(screen.getByRole("button", { name: "Share" }));
+        expect(screen.getByRole("menuitem", { name: "Copy link" })).toBeInTheDocument();
+        expect(screen.getByRole("menuitem", { name: "QR code" })).toBeInTheDocument();
+        expect(screen.getByRole("menuitem", { name: "PDF flyer" })).toBeInTheDocument();
       });
 
-      it("copies the link from the row's icon and says so with a toast", async () => {
+      it("copies the link from the card's Share menu and says so with a toast", async () => {
         const writeText = vi.fn().mockResolvedValue(undefined);
         Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
         stubEvent();
         renderPage();
         render(<Toaster />);
         await screen.findByRole("heading", { name: "Parish Picnic" });
-        await userEvent.click(screen.getByRole("button", { name: "Copy link" }));
+        await userEvent.click(screen.getByRole("button", { name: "Share" }));
+        await userEvent.click(screen.getByRole("menuitem", { name: "Copy link" }));
         expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/e/${TOKEN}`);
         expect(await screen.findByText("Link copied")).toBeInTheDocument();
       });
@@ -3719,9 +3810,10 @@ describe("GroupDetail", () => {
         stubEvent();
         renderPage("/groups/g1/events");
         await screen.findByRole("heading", { name: "Parish Picnic" });
-        expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "QR code" })).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "PDF flyer" })).toBeInTheDocument();
+        await userEvent.click(screen.getByRole("button", { name: "Share" }));
+        expect(screen.getByRole("menuitem", { name: "Copy link" })).toBeInTheDocument();
+        expect(screen.getByRole("menuitem", { name: "QR code" })).toBeInTheDocument();
+        expect(screen.getByRole("menuitem", { name: "PDF flyer" })).toBeInTheDocument();
       });
     });
 

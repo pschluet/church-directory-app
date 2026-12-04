@@ -19,13 +19,13 @@ import {
   EventBadges,
   EventDateTile,
   EventEditForm,
+  EventLocation,
   EventMeta,
   EventShareButtons,
   JoinBar,
   MembersOnly,
   MentionText,
   PEOPLE_ICON,
-  PIN_ICON,
   ReplyList,
   ReportModal,
   RsvpControl,
@@ -34,7 +34,6 @@ import {
   RsvpListModal,
   groupTabPath,
   joinState,
-  mapsSearchUrl,
   rsvpSummary,
   useEventRsvp,
   useEventShare,
@@ -286,40 +285,35 @@ function EventPage({
           cancelled ? "opacity-80" : ""
         }`}
       >
-        <div className="h-2 bg-gradient-to-r from-primary via-primary-light to-accent" />
-        <div className="flex flex-col gap-6 p-6 sm:flex-row sm:items-start sm:p-8">
-          <EventDateTile iso={event.eventDate} past={past || cancelled} size="xl" />
-          <div className="min-w-0 flex-1 space-y-4">
-            <div className="space-y-2">
-              <div className="flex flex-wrap gap-2">
-                <EventBadges eventDate={event.eventDate} cancelled={cancelled} />
-              </div>
-              <h1
-                id="event-title"
-                className={`break-words text-3xl font-bold leading-tight tracking-tight sm:text-4xl ${
-                  cancelled ? "text-ink-muted line-through" : "text-ink"
-                }`}
-              >
-                {event.title}
-              </h1>
+        {/*
+          The date beside the title at every width, so a phone's first screen is
+          the event, not a tile. On a phone the details then run the full width
+          beneath both; wider, they stay in the title's column.
+        */}
+        <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-4 p-5 sm:gap-x-6 sm:p-8">
+          <div className="sm:row-span-2">
+            <EventDateTile iso={event.eventDate} past={past || cancelled} size="xl" />
+          </div>
+          <div className="min-w-0 space-y-2 self-center sm:self-start sm:pt-1">
+            <div className="flex flex-wrap gap-2 empty:hidden">
+              <EventBadges eventDate={event.eventDate} cancelled={cancelled} />
             </div>
+            <h1
+              id="event-title"
+              className={`break-words text-2xl font-bold leading-tight tracking-tight sm:text-4xl ${
+                cancelled ? "text-ink-muted line-through" : "text-ink"
+              }`}
+            >
+              {event.title}
+            </h1>
+          </div>
+          <div className="col-span-2 min-w-0 space-y-4 sm:col-span-1 sm:col-start-2">
             <div className="space-y-2">
               <EventMeta icon={CLOCK_ICON} large>
                 {formatDayLabel(event.eventDate)}
                 {times && <span className="text-ink-muted"> · {times}</span>}
               </EventMeta>
-              {event.location && (
-                <EventMeta icon={PIN_ICON} large>
-                  <a
-                    href={mapsSearchUrl(event.location)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-accent underline-offset-2 hover:underline"
-                  >
-                    {event.location}
-                  </a>
-                </EventMeta>
-              )}
+              {event.location && <EventLocation location={event.location} large />}
             </div>
             {event.description && (
               <p className="max-w-prose whitespace-pre-line break-words [overflow-wrap:anywhere] border-l-4 border-accent-light pl-4 text-base leading-relaxed text-ink">
@@ -359,14 +353,23 @@ function EventPage({
 
         {/* The organizer's controls, in plain sight: this is the event's one authoritative page. */}
         {(post.canEdit || post.canDelete || post.canRestore || post.canReport) && !editingEvent && (
-          <div className="flex flex-wrap gap-2 border-t border-line bg-surface-muted/60 px-6 py-3 sm:px-8">
+          <div className="flex flex-wrap items-center gap-2 border-t border-line px-5 py-3 sm:px-8">
             {post.canEdit && (
-              <Button variant="secondary" onClick={() => setEditingEvent(true)}>
+              <Button
+                variant="ghost"
+                className="border border-line !text-ink hover:border-accent"
+                onClick={() => setEditingEvent(true)}
+              >
                 Edit event
               </Button>
             )}
+            {/* Quieter than Edit, and apart from it: the one that cannot be shrugged off. */}
             {post.canDelete && (
-              <Button variant="danger" onClick={() => setConfirmCancel(true)}>
+              <Button
+                variant="ghost"
+                className="ml-auto !text-primary hover:underline"
+                onClick={() => setConfirmCancel(true)}
+              >
                 Cancel event
               </Button>
             )}
@@ -538,15 +541,15 @@ function RsvpPanel({
   return (
     <section
       aria-labelledby="event-rsvp"
-      className="rounded-2xl border border-accent/40 bg-gradient-to-br from-accent-light/25 to-surface p-6 shadow-sm"
+      className="rounded-2xl border border-line bg-surface p-5 shadow-sm sm:p-6"
     >
       <h2 id="event-rsvp" className="text-lg font-bold text-ink">
         {event.myRsvp ? "Your RSVP" : "Are you going?"}
       </h2>
-      <div className="mt-4">
+      <div className="mt-3">
         <RsvpControl event={event} postId={postId} rsvp={rsvp} large />
       </div>
-      <div className="mt-4">
+      <div className="mt-3">
         <HouseholdRsvpStrip
           event={event}
           groupId={groupId}
@@ -555,10 +558,11 @@ function RsvpPanel({
           large
         />
       </div>
+      <div className="mt-4 border-t border-line" />
       <button
         type="button"
         onClick={() => setShowRoster(true)}
-        className="mt-5 flex items-center gap-3 rounded-lg text-left font-bold text-accent hover:underline"
+        className="group mt-4 flex w-full items-center gap-3 rounded-lg text-left text-ink"
       >
         {faces.length > 0 ? (
           <span aria-hidden="true" className="flex -space-x-2">
@@ -577,7 +581,12 @@ function RsvpPanel({
             {PEOPLE_ICON}
           </svg>
         )}
-        <span>{rsvpSummary(event.rsvpCounts)}</span>
+        <span className="min-w-0 font-bold group-hover:underline">
+          {rsvpSummary(event.rsvpCounts)}
+        </span>
+        <span className="ml-auto shrink-0 whitespace-nowrap text-sm font-bold text-accent">
+          See who ›
+        </span>
       </button>
       {showRoster && (
         <RsvpListModal groupId={groupId} postId={postId} onClose={() => setShowRoster(false)} />

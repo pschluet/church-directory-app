@@ -85,7 +85,7 @@ import { downloadEventFlyer } from "../lib/eventFlyer";
 import { downloadEventIcs } from "../lib/ics";
 import { EventQrModal } from "../components/EventQrModal";
 import { PollBlock, PollComposerModal } from "../components/GroupPoll";
-import { CopyLinkButton, ShareButtons } from "../components/ShareButtons";
+import { CopyLinkButton, ShareButtons, ShareMenuButton } from "../components/ShareButtons";
 import {
   SignupBlock,
   SignupComposerModal,
@@ -437,6 +437,7 @@ export function GroupDetail() {
         <EventsTab
           groupId={groupId}
           members={group.members}
+          canPost={group.canPost}
           canReact={group.canReact}
           now={now}
           onReport={setReporting}
@@ -2143,7 +2144,8 @@ export function ChatRow({
           (requirements/groups.md) means the thread, not just the tombstone
           text -- so the summary shows whenever there are replies.
         */}
-        {isCard && (
+        {/* An event's card leaves who posted it to the event's own page. */}
+        {isCard && post.kind !== "EVENT" && (
           <p className="mt-1.5 px-1 text-xs text-ink-muted">
             Posted by <AuthorName post={post} /> · {formatPostedAt(post.createdAt, now)}
             {post.editedAt && " · edited"}
@@ -3828,15 +3830,19 @@ export function RsvpControl({
 }) {
   const mine = event.myRsvp;
   const guests = mine?.guestCount ?? 0;
-  const segment = large ? "px-5 py-3 text-base" : "px-3 py-1.5 text-sm";
-  const step = large ? "px-4 py-2 text-lg" : "px-2.5 py-1 text-base";
+  const segment = large ? "px-3 py-3 text-base" : "px-3 py-1.5 text-sm";
+  const step = large ? "px-4 py-1.5 text-lg" : "px-2.5 py-0.5 text-base";
   return (
-    <div className={`flex flex-wrap items-center ${large ? "gap-4" : "gap-3"}`}>
+    <div className={`flex flex-wrap items-center ${large ? "gap-3" : "gap-x-3 gap-y-2"}`}>
+      {/*
+        The event page's control is the page's main action: full width, three
+        equal parts. A card's stays compact, sized to its words.
+      */}
       <div
         role="group"
         aria-label="Your RSVP"
-        className={`inline-flex overflow-hidden border border-line bg-surface ${
-          large ? "rounded-xl shadow-sm" : "rounded-lg"
+        className={`overflow-hidden border border-line bg-surface ${
+          large ? "grid w-full grid-cols-3 rounded-xl shadow-sm" : "inline-flex rounded-lg"
         }`}
       >
         {RSVP_OPTIONS.map((option) => {
@@ -3847,7 +3853,6 @@ export function RsvpControl({
               type="button"
               aria-pressed={active}
               disabled={rsvp.isPending}
-              title={active ? "Tap again to remove your RSVP" : undefined}
               onClick={() => rsvp.mutate({ response: active ? null : option, guests })}
               className={`${segment} font-bold transition first:border-l-0 border-l border-line disabled:opacity-60 ${
                 active ? "bg-primary text-white" : "text-ink hover:bg-surface-muted"
@@ -3861,13 +3866,13 @@ export function RsvpControl({
 
       {mine?.response === "YES" && (
         <div
-          className={`flex items-center gap-1 text-ink-muted ${large ? "text-base" : "text-sm"}`}
+          className={`flex items-center gap-2 text-ink-muted ${large ? "text-base" : "text-sm"}`}
         >
-          <span id={`guests-${postId}`}>My guests</span>
+          <span id={`guests-${postId}`}>Bringing</span>
           <div
             role="group"
             aria-labelledby={`guests-${postId}`}
-            className="inline-flex items-center overflow-hidden rounded-lg border border-line bg-surface"
+            className="inline-flex items-center overflow-hidden rounded-full border border-line bg-surface"
           >
             <button
               type="button"
@@ -3878,8 +3883,8 @@ export function RsvpControl({
             >
               −
             </button>
-            <span aria-live="polite" className="min-w-6 text-center font-bold text-ink">
-              {guests}
+            <span aria-live="polite" className="min-w-16 text-center font-bold text-ink">
+              {guests === 0 ? "no guests" : `+${guests} ${guests === 1 ? "guest" : "guests"}`}
             </span>
             <button
               type="button"
@@ -3893,17 +3898,41 @@ export function RsvpControl({
           </div>
         </div>
       )}
+
+      {/* Tapping the chosen answer again takes it back too; this says so out loud. */}
+      {mine && (
+        <button
+          type="button"
+          disabled={rsvp.isPending}
+          onClick={() => rsvp.mutate({ response: null, guests: 0 })}
+          className={`rounded-md font-bold text-ink-muted underline-offset-2 hover:text-primary hover:underline disabled:opacity-60 ${
+            large ? "text-sm" : "text-xs"
+          } ml-auto`}
+        >
+          Clear
+        </button>
+      )}
     </div>
   );
 }
 
-/** "3 going · 1 maybe · 0 not going · 4 via link", or that nobody has answered. */
+/**
+ * "7 going · 1 maybe", or that nobody has answered. Going counts the people who
+ * answered through the share link too; who said no, and who came by the link,
+ * are in the roster this line opens rather than in the line itself.
+ */
 export function rsvpSummary(counts: NonNullable<GroupPostDto["event"]>["rsvpCounts"]): string {
   const { yes, maybe, no, publicAttending } = counts;
-  if (yes + maybe + no + publicAttending === 0) return "No RSVPs yet";
-  const parts = [`${yes} going`, `${maybe} maybe`, `${no} not going`];
-  if (publicAttending > 0) parts.push(`${publicAttending} via link`);
-  return parts.join(" · ");
+  const going = yes + publicAttending;
+  if (going + maybe + no === 0) return "No RSVPs yet";
+  if (going + maybe === 0) return "Nobody going yet";
+  return maybe > 0 ? `${going} going · ${maybe} maybe` : `${going} going`;
+}
+
+/** What a past event's card says instead: how many went. */
+export function pastRsvpSummary(counts: NonNullable<GroupPostDto["event"]>["rsvpCounts"]): string {
+  const went = counts.yes + counts.publicAttending;
+  return went === 0 ? "Nobody RSVP'd" : `${went} went`;
 }
 
 /** A page torn from a calendar: the month on a band, the day large beneath it. */
@@ -3919,29 +3948,30 @@ export function EventDateTile({
 }) {
   const date = parseIsoDate(iso);
   const xl = size === "xl";
+  const today = !past && iso === todayIso();
   return (
     <div
       aria-hidden="true"
       className={`flex shrink-0 flex-col overflow-hidden border border-line bg-surface text-center shadow-sm ${
-        xl ? "h-32 w-28 rounded-2xl" : "h-16 w-14 rounded-xl"
+        xl ? "h-20 w-[4.5rem] rounded-xl sm:h-32 sm:w-28 sm:rounded-2xl" : "h-16 w-14 rounded-xl"
       }`}
     >
       <span
         className={`font-bold uppercase tracking-wider text-white ${
-          xl ? "py-1.5 text-sm" : "py-0.5 text-[10px]"
+          xl ? "py-1 text-[11px] sm:py-1.5 sm:text-sm" : "py-0.5 text-[10px]"
         } ${past ? "bg-ink-muted" : "bg-primary"}`}
       >
-        {date.toLocaleDateString(undefined, { month: "short" })}
+        {today ? "Today" : date.toLocaleDateString(undefined, { month: "short" })}
       </span>
       <span
         className={`flex flex-1 items-center justify-center font-bold leading-none text-ink ${
-          xl ? "text-6xl" : "text-2xl"
+          xl ? "text-4xl sm:text-6xl" : "text-2xl"
         }`}
       >
         {date.getDate()}
       </span>
       {xl && (
-        <span className="pb-2 text-xs font-bold uppercase tracking-wide text-ink-muted">
+        <span className="pb-1 text-[10px] font-bold uppercase tracking-wide text-ink-muted sm:pb-2 sm:text-xs">
           {date.toLocaleDateString(undefined, { weekday: "short" })}
         </span>
       )}
@@ -3953,17 +3983,22 @@ export function EventMeta({
   icon,
   children,
   large = false,
+  accent = false,
 }: {
   icon: ReactNode;
   children: ReactNode;
   large?: boolean;
+  /** Tint the icon gold -- the location's pin, which is a link. */
+  accent?: boolean;
 }) {
   return (
     <p className={`flex items-start gap-2 text-ink ${large ? "text-base" : "text-sm"}`}>
       <svg
         aria-hidden="true"
         viewBox="0 0 20 20"
-        className={`shrink-0 fill-current text-ink-muted ${large ? "mt-0.5 h-5 w-5" : "mt-0.5 h-4 w-4"}`}
+        className={`shrink-0 fill-current ${accent ? "text-accent" : "text-ink-muted"} ${
+          large ? "mt-0.5 h-5 w-5" : "mt-0.5 h-4 w-4"
+        }`}
       >
         {icon}
       </svg>
@@ -3982,15 +4017,38 @@ export const PEOPLE_ICON = (
   <path d="M7 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm6.5.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM1.5 16a5.5 5.5 0 0 1 11 0 .8.8 0 0 1-.8.8H2.3a.8.8 0 0 1-.8-.8Zm11.7.8c.2-.3.3-.5.3-.8 0-1.6-.6-3-1.5-4a4.6 4.6 0 0 1 6.5 4.2.8.8 0 0 1-.8.8h-4.5Z" />
 );
 
+/**
+ * Where, as a Maps link that reads as text: the pin carries the color, so a
+ * card's one gold thing can be its action.
+ */
+export function EventLocation({ location, large = false }: { location: string; large?: boolean }) {
+  return (
+    <EventMeta icon={PIN_ICON} large={large} accent>
+      <a
+        href={mapsSearchUrl(location)}
+        target="_blank"
+        rel="noreferrer"
+        className="text-ink underline decoration-line underline-offset-2 hover:decoration-accent"
+      >
+        {location}
+      </a>
+    </EventMeta>
+  );
+}
+
 /** A Google Maps search, the same link everywhere an event's location shows. */
 export function mapsSearchUrl(location: string): string {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(location)}`;
 }
 
-/** Cancelled / Today / Tomorrow / Past, as the card and the event page both show them. */
+/**
+ * Cancelled / Tomorrow / Past, as the card and the event page both show them.
+ * Today has no badge: the date tile's band says it.
+ */
 export function EventBadges({ eventDate, cancelled }: { eventDate: string; cancelled: boolean }) {
   const past = eventDate < todayIso();
-  const soon = past || cancelled ? null : formatRelativeDay(eventDate);
+  const relative = past || cancelled ? null : formatRelativeDay(eventDate);
+  const soon = relative === "Today" ? null : relative;
   return (
     <>
       {cancelled && <Badge tone="primary">Cancelled</Badge>}
@@ -4038,16 +4096,32 @@ function EventBlock({
   const share = useEventShare(event);
 
   const past = event.eventDate < todayIso();
+  const soon = !past && !cancelled && formatRelativeDay(event.eventDate) !== null;
   const times = formatEventTimes(event.startTime, event.endTime);
   const pagePath = eventDetailPath(groupId, postId);
   // Remembered so the event page's way out returns to this tab, by popping this entry.
   const pageState = feedState(useLocation().pathname);
 
+  const roster = (
+    <button
+      type="button"
+      onClick={() => setShowRsvps(true)}
+      className="flex min-w-0 items-center gap-1.5 rounded-md text-sm text-ink-muted hover:text-ink hover:underline"
+    >
+      <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4 shrink-0 fill-current">
+        {PEOPLE_ICON}
+      </svg>
+      <span className="truncate">
+        {past ? pastRsvpSummary(event.rsvpCounts) : rsvpSummary(event.rsvpCounts)}
+      </span>
+    </button>
+  );
+
   return (
     <div
       className={`mt-1 w-full ${wide ? "max-w-2xl" : "max-w-xl"} overflow-hidden rounded-2xl border border-line bg-surface shadow-sm ${
-        past || cancelled ? "opacity-80" : ""
-      }`}
+        soon ? "border-l-4 border-l-primary" : ""
+      } ${past || cancelled ? "opacity-80" : ""}`}
     >
       <div className="flex gap-3 p-4">
         {/* The tile is a second way into the same page; the title link names it. */}
@@ -4081,20 +4155,10 @@ function EventBlock({
             {formatDayLabel(event.eventDate)}
             {times && <span className="text-ink-muted"> · {times}</span>}
           </EventMeta>
-          {event.location && (
-            <EventMeta icon={PIN_ICON}>
-              <a
-                href={mapsSearchUrl(event.location)}
-                target="_blank"
-                rel="noreferrer"
-                className="text-accent underline-offset-2 hover:underline"
-              >
-                {event.location}
-              </a>
-            </EventMeta>
-          )}
-          {event.description && (
-            <p className="whitespace-pre-line break-words pt-1 text-sm leading-snug text-ink-muted [overflow-wrap:anywhere]">
+          {event.location && <EventLocation location={event.location} />}
+          {/* A past event's card is a record of it: what and when, not the pitch. */}
+          {event.description && !past && (
+            <p className="line-clamp-3 whitespace-pre-line break-words pt-1 text-sm leading-snug text-ink-muted [overflow-wrap:anywhere]">
               <MentionText
                 text={event.description}
                 mentions={mentions}
@@ -4102,37 +4166,27 @@ function EventBlock({
               />
             </p>
           )}
+          {past && !cancelled && <div className="pt-1">{roster}</div>}
         </div>
       </div>
 
-      {!cancelled && (
-        <div className="space-y-3 border-t border-line bg-surface-muted/60 px-4 py-3">
+      {/*
+        Answering, for an event still to come. One white surface with a rule
+        above it; who is coming and the share menu on the line below.
+      */}
+      {!cancelled && !past && (
+        <div className="space-y-3 border-t border-line px-4 py-3">
           <RsvpControl event={event} postId={postId} rsvp={rsvp} />
           <HouseholdRsvpStrip
             event={event}
             groupId={groupId}
             postId={postId}
             onChanged={onChanged}
+            compact
           />
-
-          {/*
-            Who is coming, and beside it the share actions in plain sight -- in
-            the conversation as on the Events tab, laid out as a sign-up card's
-            footer is: advertising an event is the point of most of them, and an
-            overflow menu is a poor place to hide that.
-          */}
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <button
-              type="button"
-              onClick={() => setShowRsvps(true)}
-              className="flex items-center gap-1.5 text-sm font-bold text-accent hover:underline"
-            >
-              <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4 fill-current">
-                {PEOPLE_ICON}
-              </svg>
-              <span>{rsvpSummary(event.rsvpCounts)}</span>
-            </button>
-            <ShareButtons share={share} />
+          <div className="flex items-center justify-between gap-3">
+            {roster}
+            <ShareMenuButton share={share} />
           </div>
         </div>
       )}
@@ -4430,6 +4484,7 @@ function FilesTab({ groupId }: { groupId: string }) {
 function EventsTab({
   groupId,
   members,
+  canPost,
   canReact,
   now,
   onReport,
@@ -4442,66 +4497,147 @@ function EventsTab({
    * silently strip every mention from any event edited from this tab.
    */
   members: GroupMemberDto[];
+  /** Whether "New event" is offered here -- the same rule as posting in Messages. */
+  canPost: boolean;
   canReact: boolean;
   now: Date;
   onReport: (post: GroupPostDto) => void;
   onChanged: () => Promise<unknown>;
 }) {
   const { organizationId } = useMe();
+  const [composing, setComposing] = useState(false);
   const eventsQuery = useQuery({
     queryKey: qk.groupEvents(organizationId, groupId),
     queryFn: ({ signal }) =>
       api<{ events: GroupPostDto[] }>(`/groups/${groupId}/events`, { signal }),
   });
 
+  const composer = composing && (
+    <EventComposerModal
+      groupId={groupId}
+      members={members}
+      onClose={() => setComposing(false)}
+      onPosted={async () => {
+        setComposing(false);
+        await onChanged();
+      }}
+    />
+  );
+  const newEventButton = canPost && (
+    <Button onClick={() => setComposing(true)}>
+      <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4 fill-current">
+        <path d="M10 3a1 1 0 0 1 1 1v5h5a1 1 0 1 1 0 2h-5v5a1 1 0 1 1-2 0v-5H4a1 1 0 1 1 0-2h5V4a1 1 0 0 1 1-1Z" />
+      </svg>
+      New event
+    </Button>
+  );
+
   const events = eventsQuery.data?.events ?? [];
   if (eventsQuery.isPending) return <Spinner label="Loading events" />;
   if (events.length === 0)
-    return <EmptyState title="No events yet">Events posted to Messages show up here.</EmptyState>;
+    return (
+      <>
+        <EmptyState title="No events yet">
+          {canPost ? (
+            <span className="flex flex-col items-center gap-4">
+              Plan something for the group.
+              {newEventButton}
+            </span>
+          ) : (
+            "Events the group plans show up here."
+          )}
+        </EmptyState>
+        {composer}
+      </>
+    );
 
-  const today = todayIso();
-  // The API sends newest first. What is coming reads soonest first, and what has
-  // gone, most recent first -- so each list starts with the one nearest to now.
+  const sections = eventSections(events, todayIso());
+
+  return (
+    <div className="space-y-8">
+      {sections.map(({ title, posts }, index) => (
+        <section key={title}>
+          {/* "New event" on the first section's line, rather than a row of its own. */}
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <h2 className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-ink-muted">
+              {title}
+              <span className="rounded-full bg-surface-muted px-2 py-0.5 text-xs">
+                {posts.length}
+              </span>
+            </h2>
+            {index === 0 && newEventButton}
+          </div>
+          <ul className="space-y-4">
+            {posts.map((post) => (
+              <ChatRow
+                key={post.id}
+                post={post}
+                showHeader
+                groupId={groupId}
+                members={members}
+                now={now}
+                onReport={onReport}
+                onChanged={onChanged}
+                canReact={canReact}
+                isReply
+                variant="card"
+              />
+            ))}
+          </ul>
+        </section>
+      ))}
+      {composer}
+    </div>
+  );
+}
+
+/**
+ * The Events tab's sections, each list starting with the one nearest to now:
+ * This week (today and the six days after), Later this month, then a section
+ * per month; what was cancelled after everything still on; and Past, most
+ * recent first. Empty sections are left out.
+ */
+export function eventSections(
+  events: GroupPostDto[],
+  today: string
+): { title: string; posts: GroupPostDto[] }[] {
   const dateOf = (post: GroupPostDto) => post.event?.eventDate ?? "";
+  const weekEnd = addDaysIso(today, 6);
+  const monthOf = (iso: string) => iso.slice(0, 7);
   const upcoming = events
     .filter((e) => dateOf(e) >= today)
     .sort((a, b) => dateOf(a).localeCompare(dateOf(b)));
+  const live = upcoming.filter((e) => e.deletedAt === null);
   const past = events
     .filter((e) => dateOf(e) < today)
     .sort((a, b) => dateOf(b).localeCompare(dateOf(a)));
 
-  const section = (title: string, posts: GroupPostDto[]) => (
-    <section>
-      <h2 className="mb-3 flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-ink-muted">
-        {title}
-        <span className="rounded-full bg-surface-muted px-2 py-0.5 text-xs">{posts.length}</span>
-      </h2>
-      <ul className="space-y-4">
-        {posts.map((post) => (
-          <ChatRow
-            key={post.id}
-            post={post}
-            showHeader
-            groupId={groupId}
-            members={members}
-            now={now}
-            onReport={onReport}
-            onChanged={onChanged}
-            canReact={canReact}
-            isReply
-            variant="card"
-          />
-        ))}
-      </ul>
-    </section>
-  );
+  const sections: { title: string; posts: GroupPostDto[] }[] = [];
+  const push = (title: string, post: GroupPostDto) => {
+    const last = sections[sections.length - 1];
+    if (last?.title === title) last.posts.push(post);
+    else sections.push({ title, posts: [post] });
+  };
+  for (const post of live) {
+    const date = dateOf(post);
+    if (date <= weekEnd) push("This week", post);
+    else if (monthOf(date) === monthOf(today)) push("Later this month", post);
+    else
+      push(
+        parseIsoDate(date).toLocaleDateString(undefined, { month: "long", year: "numeric" }),
+        post
+      );
+  }
+  const cancelled = upcoming.filter((e) => e.deletedAt !== null);
+  if (cancelled.length > 0) sections.push({ title: "Cancelled", posts: cancelled });
+  if (past.length > 0) sections.push({ title: "Past", posts: past });
+  return sections;
+}
 
-  return (
-    <div className="space-y-8">
-      {upcoming.length > 0 && section("Upcoming", upcoming)}
-      {past.length > 0 && section("Past", past)}
-    </div>
-  );
+function addDaysIso(iso: string, days: number): string {
+  const date = parseIsoDate(iso);
+  date.setDate(date.getDate() + days);
+  return localDayIso(date);
 }
 
 /**
