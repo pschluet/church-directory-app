@@ -3742,23 +3742,13 @@ function EventComposerModal({
 export function useEventShare(event: GroupPostDto["event"], cancelled = false) {
   const { me } = useMe();
   const [qrOpen, setQrOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [flyerError, setFlyerError] = useState<string | null>(null);
   const url = event ? eventShareUrl(event.shareToken) : "";
 
-  useEffect(() => {
-    if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(false), 2000);
-    return () => window.clearTimeout(timer);
-  }, [copied]);
-
   return {
     url,
-    copied,
     flyerError,
-    copyLink: () => {
-      void navigator.clipboard?.writeText(url).then(() => setCopied(true));
-    },
+    copyLink: () => copyWithToast(url, "Link copied"),
     openQr: () => setQrOpen(true),
     /** Downloads an .ics file, which the phone or computer offers to add to its calendar. */
     addToCalendar: () => {

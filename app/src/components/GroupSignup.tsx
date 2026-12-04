@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useLocation } from "react-router";
 import {
@@ -39,6 +39,7 @@ import { LinkifiedText } from "./LinkifiedText";
 import { Link } from "./nav";
 import { PersonPicker, type PickedPerson } from "./PersonPicker";
 import { ShareButtons, type ShareControls } from "./ShareButtons";
+import { copyWithToast } from "../lib/clipboard";
 import { Button, ConfirmDialog, Field, Modal, SegmentedControl, inputClass } from "./ui";
 
 /**
@@ -1524,22 +1525,12 @@ export function SignupSlots({
 export function useSignupShare(signup: GroupSignupDto | null, cancelled = false) {
   const { me } = useMe();
   const [qrOpen, setQrOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [flyerError, setFlyerError] = useState<string | null>(null);
   const url = signup ? signupShareUrl(signup.shareToken) : "";
 
-  useEffect(() => {
-    if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(false), 2000);
-    return () => window.clearTimeout(timer);
-  }, [copied]);
-
   const controls: ShareControls = {
-    copied,
     flyerError,
-    copyLink: () => {
-      void navigator.clipboard?.writeText(url).then(() => setCopied(true));
-    },
+    copyLink: () => copyWithToast(url, "Link copied"),
     openQr: () => setQrOpen(true),
     printFlyer: () => {
       if (!signup) return;

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Editor } from "@tiptap/react";
 import userEvent from "@testing-library/user-event";
 import type {
@@ -3701,6 +3701,18 @@ describe("GroupDetail", () => {
         expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "QR code" })).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "PDF flyer" })).toBeInTheDocument();
+      });
+
+      it("copies the link from the row's icon and says so with a toast", async () => {
+        const writeText = vi.fn().mockResolvedValue(undefined);
+        Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+        stubEvent();
+        renderPage();
+        render(<Toaster />);
+        await screen.findByRole("heading", { name: "Parish Picnic" });
+        await userEvent.click(screen.getByRole("button", { name: "Copy link" }));
+        expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/e/${TOKEN}`);
+        expect(await screen.findByText("Link copied")).toBeInTheDocument();
       });
 
       it("puts them in plain sight on the Events tab", async () => {

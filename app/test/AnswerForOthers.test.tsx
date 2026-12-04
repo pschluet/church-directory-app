@@ -75,23 +75,40 @@ describe("HouseholdRsvpStrip", () => {
     await userEvent.click(open);
     const dialog = screen.getByRole("dialog", { name: "RSVP for your family" });
     // A plain member gets no search for the rest of the parish.
-    expect(within(dialog).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("combobox", { name: "Add someone" })).not.toBeInTheDocument();
 
-    const sal = within(dialog).getByRole("group", { name: "RSVP for Sal Lee" });
-    await userEvent.click(within(sal).getByRole("button", { name: "Maybe" }));
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "RSVP for Sal Lee" }));
+    await userEvent.click(screen.getByRole("option", { name: "Maybe" }));
     expect(apiMock).toHaveBeenCalledWith("/groups/g1/posts/p1/rsvp", {
       method: "PUT",
       body: { response: "MAYBE", guestCount: 0, personId: "person-sal" },
     });
     expect(onChanged).toHaveBeenCalled();
 
-    // Tapping the chosen answer again takes it back.
-    const kit = within(dialog).getByRole("group", { name: "RSVP for Kit Lee" });
-    await userEvent.click(within(kit).getByRole("button", { name: /^Going$/ }));
+    // "No answer" takes an answer back.
+    const kit = within(dialog).getByRole("combobox", { name: "RSVP for Kit Lee" });
+    expect(kit).toHaveTextContent("Going");
+    await userEvent.click(kit);
+    await userEvent.click(screen.getByRole("option", { name: "No answer" }));
     expect(apiMock).toHaveBeenCalledWith("/groups/g1/posts/p1/rsvp", {
       method: "DELETE",
       query: { personId: "person-kit" },
     });
+  });
+
+  it("shows at most seven faces, then how many more, while still naming everyone", () => {
+    const household = Array.from({ length: 9 }, (_, i) => ({
+      personId: `person-${i}`,
+      name: `Kid${i} Lee`,
+      thumbUrl: null,
+      rsvp: null,
+    }));
+    renderStrip(event({ household }));
+    expect(screen.getByText("+3")).toHaveAttribute("title", "Kid6 Lee, Kid7 Lee, Kid8 Lee");
+    expect(screen.getAllByText("KL")).toHaveLength(6);
+    expect(screen.getByRole("button", { name: /RSVP for family/ })).toHaveAccessibleName(
+      /Kid8 Lee: no answer yet/
+    );
   });
 
   it("sets guests for a family member who is going, and only then", async () => {

@@ -10,7 +10,7 @@ import type {
 import { api } from "../lib/api";
 import { qk } from "../lib/queryKeys";
 import { useMe } from "../context/MeContext";
-import { Modal } from "./ui";
+import { Modal, Select, type SelectOption } from "./ui";
 import { PersonPicker, type PickedPerson } from "./PersonPicker";
 
 /**
@@ -23,7 +23,6 @@ import { PersonPicker, type PickedPerson } from "./PersonPicker";
 
 type EventDto = NonNullable<GroupPostDto["event"]>;
 
-const RESPONSES: GroupRsvpResponse[] = ["YES", "MAYBE", "NO"];
 const RESPONSE_LABEL: Record<GroupRsvpResponse, string> = {
   YES: "Going",
   MAYBE: "Maybe",
@@ -90,9 +89,16 @@ function StatusDot({ response }: { response: GroupRsvpResponse | null }) {
   return null;
 }
 
+const RSVP_OPTIONS: SelectOption<GroupRsvpResponse | "">[] = [
+  { value: "", label: "No answer" },
+  { value: "YES", label: RESPONSE_LABEL.YES },
+  { value: "MAYBE", label: RESPONSE_LABEL.MAYBE },
+  { value: "NO", label: RESPONSE_LABEL.NO },
+];
+
 /**
- * Going / Maybe / Not going, small enough for a row in a list. Tapping the
- * answer already chosen takes it back, as the main control does.
+ * Going / Maybe / Not going as a dropdown, narrow enough to leave a row's name
+ * room on a phone. "No answer" takes an answer back.
  */
 function CompactRsvp({
   value,
@@ -106,31 +112,24 @@ function CompactRsvp({
   onChange: (response: GroupRsvpResponse | null) => void;
 }) {
   return (
-    <div
-      role="group"
+    <Select
+      compact
       aria-label={`RSVP for ${name}`}
-      className="inline-flex shrink-0 overflow-hidden rounded-full border border-line bg-surface"
-    >
-      {RESPONSES.map((option) => {
-        const active = value === option;
-        return (
-          <button
-            key={option}
-            type="button"
-            aria-pressed={active}
-            disabled={busy}
-            onClick={() => onChange(active ? null : option)}
-            className={`border-l border-line px-3 py-1.5 text-sm font-bold transition first:border-l-0 disabled:opacity-60 ${
-              active ? "bg-primary text-white" : "text-ink hover:bg-surface-muted"
-            }`}
-          >
-            {RESPONSE_LABEL[option]}
-          </button>
-        );
-      })}
-    </div>
+      value={value ?? ""}
+      options={RSVP_OPTIONS}
+      disabled={busy}
+      onChange={(next) => onChange(next === "" ? null : next)}
+      className="shrink-0 text-sm font-bold"
+    />
   );
 }
+
+/**
+ * The most faces the family strip shows: as many as fit a phone's feed card
+ * (small faces) or an event page (full-size ones). Beyond it, the last place
+ * becomes "+N".
+ */
+const MAX_FACES = 7;
 
 /** Most guests one RSVP may bring, as groupRsvpSchema allows. */
 const MAX_GUESTS = 50;
@@ -209,6 +208,12 @@ export function HouseholdRsvpStrip({
   if (household.length === 0 && !event.canRsvpForAnyone) return null;
 
   const answered = household.filter((h) => h.rsvp).length;
+  // A feed card is narrow: a big family's faces shrink to stay on one line
+  // there. Past MAX_FACES the last place says how many more instead -- the row
+  // never wraps, and the button's label still names everyone.
+  const smallFaces = !large && household.length > 5;
+  const shown = household.length > MAX_FACES ? household.slice(0, MAX_FACES - 1) : household;
+  const hidden = household.slice(shown.length);
   const action =
     household.length === 0
       ? "RSVP for someone else"
@@ -234,17 +239,27 @@ export function HouseholdRsvpStrip({
       >
         {household.length > 0 ? (
           <>
-            <span aria-hidden="true" className="flex items-center gap-1.5">
-              {household.map((h) => (
+            <span aria-hidden="true" className="flex shrink-0 items-center gap-1.5">
+              {shown.map((h) => (
                 <span
                   key={h.personId}
                   title={`${h.name} · ${h.rsvp ? RESPONSE_LABEL[h.rsvp.response] : "No answer yet"}`}
                   className={`relative rounded-full transition ${h.rsvp ? "" : "opacity-55 grayscale"}`}
                 >
-                  <MiniAvatar name={h.name} thumbUrl={h.thumbUrl} />
+                  <MiniAvatar name={h.name} thumbUrl={h.thumbUrl} size={smallFaces ? "xs" : "sm"} />
                   <StatusDot response={h.rsvp?.response ?? null} />
                 </span>
               ))}
+              {hidden.length > 0 && (
+                <span
+                  title={hidden.map((h) => h.name).join(", ")}
+                  className={`${
+                    smallFaces ? "size-6 text-[10px]" : "size-8 text-xs"
+                  } inline-flex shrink-0 items-center justify-center rounded-full bg-surface-muted font-bold text-ink-muted`}
+                >
+                  +{hidden.length}
+                </span>
+              )}
             </span>
             <span className="min-w-0 text-ink-muted">
               {answered === 0
@@ -397,38 +412,45 @@ export function RsvpForOthersModal({
   }
   const otherRows = [...othersById.values()];
 
-  const rowView = (row: Row) => (
-    <li key={row.personId} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
-      <span className="relative">
-        <MiniAvatar name={row.name} thumbUrl={row.thumbUrl} />
-        <StatusDot response={row.rsvp?.response ?? null} />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate font-bold text-ink">{row.name}</span>
-        <span className="block truncate text-xs text-ink-muted">
-          {row.rsvp
-            ? `${RESPONSE_LABEL[row.rsvp.response]}${
-                row.rsvp.guestCount > 0 ? ` · +${row.rsvp.guestCount}` : ""
-              }${row.respondedByName ? ` · by ${row.respondedByName}` : ""}`
-            : "No answer yet"}
-        </span>
-      </span>
-      <CompactRsvp
-        name={row.name}
-        value={row.rsvp?.response ?? null}
-        busy={pending === row.personId}
-        onChange={(response) => answer.mutate({ row, response })}
-      />
-      {row.rsvp?.response === "YES" && (
-        <GuestStepper
-          name={row.name}
-          value={row.rsvp.guestCount}
-          busy={pending === row.personId}
-          onChange={(guests) => answer.mutate({ row, response: "YES", guests })}
-        />
-      )}
-    </li>
-  );
+  const rowView = (row: Row) => {
+    // The dropdown says how they answered; this line only adds what it can't.
+    const extras = [
+      row.rsvp && row.rsvp.guestCount > 0
+        ? `+${row.rsvp.guestCount} guest${row.rsvp.guestCount === 1 ? "" : "s"}`
+        : null,
+      row.rsvp && row.respondedByName ? `by ${row.respondedByName}` : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    return (
+      <li key={row.personId} className="flex flex-col gap-y-2 py-3">
+        <div className="flex items-center gap-x-3">
+          <span className="relative shrink-0">
+            <MiniAvatar name={row.name} thumbUrl={row.thumbUrl} />
+            <StatusDot response={row.rsvp?.response ?? null} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-bold text-ink">{row.name}</span>
+            {extras && <span className="block truncate text-xs text-ink-muted">{extras}</span>}
+          </span>
+          <CompactRsvp
+            name={row.name}
+            value={row.rsvp?.response ?? null}
+            busy={pending === row.personId}
+            onChange={(response) => answer.mutate({ row, response })}
+          />
+        </div>
+        {row.rsvp?.response === "YES" && (
+          <GuestStepper
+            name={row.name}
+            value={row.rsvp.guestCount}
+            busy={pending === row.personId}
+            onChange={(guests) => answer.mutate({ row, response: "YES", guests })}
+          />
+        )}
+      </li>
+    );
+  };
 
   return (
     <Modal
