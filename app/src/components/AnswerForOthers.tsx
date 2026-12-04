@@ -201,6 +201,9 @@ export function HouseholdRsvpStrip({
   if (household.length === 0 && !event.canRsvpForAnyone) return null;
 
   const answered = household.filter((h) => h.rsvp).length;
+  // A feed card is narrow: a big family's faces shrink to stay on one line
+  // there, and wrap rather than run off the edge if even that is not enough.
+  const smallFaces = !large && household.length > 5;
   const action =
     household.length === 0
       ? "RSVP for someone else"
@@ -226,14 +229,14 @@ export function HouseholdRsvpStrip({
       >
         {household.length > 0 ? (
           <>
-            <span aria-hidden="true" className="flex items-center gap-1.5">
+            <span aria-hidden="true" className="flex min-w-0 flex-wrap items-center gap-1.5">
               {household.map((h) => (
                 <span
                   key={h.personId}
                   title={`${h.name} · ${h.rsvp ? RESPONSE_LABEL[h.rsvp.response] : "No answer yet"}`}
                   className={`relative rounded-full transition ${h.rsvp ? "" : "opacity-55 grayscale"}`}
                 >
-                  <MiniAvatar name={h.name} thumbUrl={h.thumbUrl} />
+                  <MiniAvatar name={h.name} thumbUrl={h.thumbUrl} size={smallFaces ? "xs" : "sm"} />
                   <StatusDot response={h.rsvp?.response ?? null} />
                 </span>
               ))}
