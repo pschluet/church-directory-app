@@ -124,6 +124,13 @@ function CompactRsvp({
   );
 }
 
+/**
+ * The most faces the family strip shows: as many as fit a phone's feed card
+ * (small faces) or an event page (full-size ones). Beyond it, the last place
+ * becomes "+N".
+ */
+const MAX_FACES = 7;
+
 /** Most guests one RSVP may bring, as groupRsvpSchema allows. */
 const MAX_GUESTS = 50;
 
@@ -202,8 +209,11 @@ export function HouseholdRsvpStrip({
 
   const answered = household.filter((h) => h.rsvp).length;
   // A feed card is narrow: a big family's faces shrink to stay on one line
-  // there, and wrap rather than run off the edge if even that is not enough.
+  // there. Past MAX_FACES the last place says how many more instead -- the row
+  // never wraps, and the button's label still names everyone.
   const smallFaces = !large && household.length > 5;
+  const shown = household.length > MAX_FACES ? household.slice(0, MAX_FACES - 1) : household;
+  const hidden = household.slice(shown.length);
   const action =
     household.length === 0
       ? "RSVP for someone else"
@@ -229,8 +239,8 @@ export function HouseholdRsvpStrip({
       >
         {household.length > 0 ? (
           <>
-            <span aria-hidden="true" className="flex min-w-0 flex-wrap items-center gap-1.5">
-              {household.map((h) => (
+            <span aria-hidden="true" className="flex shrink-0 items-center gap-1.5">
+              {shown.map((h) => (
                 <span
                   key={h.personId}
                   title={`${h.name} · ${h.rsvp ? RESPONSE_LABEL[h.rsvp.response] : "No answer yet"}`}
@@ -240,6 +250,16 @@ export function HouseholdRsvpStrip({
                   <StatusDot response={h.rsvp?.response ?? null} />
                 </span>
               ))}
+              {hidden.length > 0 && (
+                <span
+                  title={hidden.map((h) => h.name).join(", ")}
+                  className={`${
+                    smallFaces ? "size-6 text-[10px]" : "size-8 text-xs"
+                  } inline-flex shrink-0 items-center justify-center rounded-full bg-surface-muted font-bold text-ink-muted`}
+                >
+                  +{hidden.length}
+                </span>
+              )}
             </span>
             <span className="min-w-0 text-ink-muted">
               {answered === 0

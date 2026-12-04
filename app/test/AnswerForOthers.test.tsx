@@ -96,6 +96,21 @@ describe("HouseholdRsvpStrip", () => {
     });
   });
 
+  it("shows at most seven faces, then how many more, while still naming everyone", () => {
+    const household = Array.from({ length: 9 }, (_, i) => ({
+      personId: `person-${i}`,
+      name: `Kid${i} Lee`,
+      thumbUrl: null,
+      rsvp: null,
+    }));
+    renderStrip(event({ household }));
+    expect(screen.getByText("+3")).toHaveAttribute("title", "Kid6 Lee, Kid7 Lee, Kid8 Lee");
+    expect(screen.getAllByText("KL")).toHaveLength(6);
+    expect(screen.getByRole("button", { name: /RSVP for family/ })).toHaveAccessibleName(
+      /Kid8 Lee: no answer yet/
+    );
+  });
+
   it("sets guests for a family member who is going, and only then", async () => {
     renderStrip(event());
     await userEvent.click(screen.getByRole("button", { name: /RSVP for family/ }));
