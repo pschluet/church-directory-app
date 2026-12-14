@@ -13,7 +13,8 @@ import { type ReactionRow, reactionsSubselect, toReactionDtos } from "./reaction
  * audiences, one table:
  *
  *   everyone   approved requests posted within the last month
- *   the author their own requests, whatever their status
+ *   the author their own requests that are pending or declined; once posted,
+ *              theirs age out of the page like everyone else's
  *   reviewers  the pending queue, so there is something to review
  *
  * The month is applied in SQL rather than in the SPA, so the rows genuinely do
