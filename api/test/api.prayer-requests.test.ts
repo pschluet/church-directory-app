@@ -633,12 +633,18 @@ describe.skipIf(!hasDb)("prayer requests", () => {
       expect(rows[0]!.count).toBe("1");
     });
 
-    it("still shows the author their own aged-out request", async () => {
-      // Their own rows are theirs regardless of the window -- the window is
-      // about what the parish sees on the page.
+    it("drops the author's own posted request after a month too", async () => {
       await post("Six weeks ago", 42);
+      await post("Last week", 7);
       const { body } = await as(author).call("GET", "/api/prayer-requests");
-      expect(titles(body)).toEqual(["Six weeks ago"]);
+      expect(titles(body)).toEqual(["Last week"]);
+    });
+
+    it("still shows the author their own request while it waits for review", async () => {
+      await post("Six weeks ago", 42);
+      await submit(author, { title: "Still pending" });
+      const { body } = await as(author).call("GET", "/api/prayer-requests");
+      expect(titles(body)).toEqual(["Still pending"]);
     });
   });
 

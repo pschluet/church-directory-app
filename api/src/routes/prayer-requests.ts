@@ -124,8 +124,9 @@ async function pushToNotified(db: Queryable, notified: string[], kind: PushKind)
 }
 
 /**
- * The page: approved requests from the last month, plus every request of the
- * caller's own whatever its status.
+ * The page: approved requests from the last month, plus the caller's own
+ * requests that are not yet posted (pending or declined). The author's own
+ * *posted* requests age out with everyone else's -- the month applies to them too.
  *
  * Two lists in one query rather than two endpoints, because they are the same
  * rows with different reasons for being visible, and the SPA splits them on
@@ -144,7 +145,7 @@ routes.get("/", async (c) => {
       where pr.organization_id = $1
         and (
           (pr.status = 'APPROVED' and pr.posted_at > now() - interval '${PRAYER_REQUEST_WINDOW}')
-          or pr.author_person_id = $2::uuid
+          or (pr.author_person_id = $2::uuid and pr.status <> 'APPROVED')
         )
       order by pr.posted_at desc nulls first, pr.submitted_at desc`,
     [organizationId, caller.personId]
