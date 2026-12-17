@@ -31,6 +31,12 @@ import {
   type PublicEventDto,
 } from "../types";
 import { submitDirectoryRequest } from "./directory-requests";
+import {
+  EMAIL_COPY_OBJECT,
+  GROUP_ATTACHMENT_FILE_OBJECT,
+  photoVariantKeys,
+  presignDownload,
+} from "../photos";
 
 /**
  * An event's public share page -- /e/<token> in the SPA, for somebody with no
@@ -437,6 +443,83 @@ routes.post("/email-unsubscribe", async (c) => {
     );
   }
   return c.body(null, 204);
+});
+
+/**
+ * One-click unsubscribe from the Friends email list -- the same shape and the
+ * same reasoning as `/email-unsubscribe` above, for addresses that have no
+ * account. Stamped rather than deleted, so the address cannot be pasted back
+ * onto the list by an admin (see V42__friends_email_list.sql).
+ */
+routes.post("/friend-unsubscribe", async (c) => {
+  const token = c.req.query("token") ?? "";
+  if (UUID.test(token)) {
+    await c.get("db").query(
+      `update friend_emails
+            set unsubscribed_at = now()
+          where unsubscribe_token = $1 and unsubscribed_at is null`,
+      [token]
+    );
+  }
+  return c.body(null, 204);
+});
+
+/**
+ * A photo or file in a Friends list email -- see
+ * V43__friend_attachment_links.sql. The reader has no account, so the token is
+ * the only authorization, and it opens the object only while what it belongs
+ * to still stands: a group message that was sent to the Friends list and not
+ * deleted (or expired), or a prayer request that was sent to it and is still
+ * approved. A deleted request takes its images, and their tokens, with it.
+ *
+ * Answers with a redirect to a link that lasts minutes, never the bytes: a
+ * file can be bigger than a Lambda response may be. Every miss is the same
+ * 404, so a token for a deleted message cannot be told from a made-up one.
+ */
+routes.get("/friend-attachments/:token", async (c) => {
+  const token = c.req.param("token");
+  if (!UUID.test(token)) return c.notFound();
+  const row = await one<{
+    photo_key: string;
+    kind: "IMAGE" | "FILE";
+    filename: string | null;
+    content_type: string | null;
+    email_copy: boolean;
+  }>(
+    c.get("db"),
+    `select a.photo_key, a.kind, a.filename, a.content_type, a.email_copy
+       from group_post_attachments a
+       join group_posts gp on gp.id = a.post_id
+      where a.public_token = $1
+        and gp.deleted_at is null
+        and exists (select 1 from friend_email_sends s where s.group_post_id = gp.id)
+     union all
+     select i.photo_key, 'IMAGE', null, null, i.email_copy
+       from prayer_request_images i
+       join prayer_requests pr on pr.id = i.prayer_request_id
+      where i.public_token = $1
+        and pr.status = 'APPROVED'
+        and pr.send_to_friends
+        and exists (select 1 from friend_email_sends s where s.prayer_request_id = pr.id)
+     limit 1`,
+    [token]
+  );
+  if (!row) return c.notFound();
+
+  const url =
+    row.kind === "FILE"
+      ? await presignDownload(`${row.photo_key}${GROUP_ATTACHMENT_FILE_OBJECT}`, {
+          contentType: row.content_type ?? "application/octet-stream",
+          filename: row.filename ?? "file",
+        })
+      : row.email_copy
+        ? // The JPEG copy where there is one: every mail app can show it.
+          await presignDownload(`${row.photo_key}${EMAIL_COPY_OBJECT}`, {
+            contentType: "image/jpeg",
+          })
+        : await presignDownload(photoVariantKeys(row.photo_key).full, {});
+  c.header("Cache-Control", "private, max-age=300");
+  return c.redirect(url, 302);
 });
 
 export default routes;

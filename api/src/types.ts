@@ -205,6 +205,8 @@ export const AUDIT_ACTIONS = [
   "organization.create",
   "organization.update",
   "organization.updateAddress",
+  "organization.addFriendEmails",
+  "organization.removeFriendEmail",
 
   "prayerRequest.create",
   "prayerRequest.post",
@@ -276,6 +278,8 @@ const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   "organization.create": "Church created",
   "organization.update": "Church edited",
   "organization.updateAddress": "Church address edited",
+  "organization.addFriendEmails": "Added to the Friends email list",
+  "organization.removeFriendEmail": "Removed from the Friends email list",
 
   "prayerRequest.create": "Prayer request submitted",
   "prayerRequest.post": "Prayer request posted",
@@ -757,6 +761,8 @@ export const prayerRequestImageSchema = z.object({
     .endsWith("/", "A photo key must be the rendition prefix, ending in /"),
   width: z.number().int().positive().max(20000),
   height: z.number().int().positive().max(20000),
+  /** A JPEG copy was uploaded too, for the Friends list email -- see V44. */
+  emailCopy: z.boolean().optional(),
 });
 export type PrayerRequestImage = z.infer<typeof prayerRequestImageSchema>;
 
@@ -764,6 +770,12 @@ export const prayerRequestCreateSchema = z.object({
   title: z.string().trim().min(1, "A title is required").max(PRAYER_REQUEST_TITLE_MAX),
   body: z.string().trim().min(1, "Say what you would like prayed for").max(PRAYER_REQUEST_BODY_MAX),
   images: z.array(prayerRequestImageSchema).max(PRAYER_REQUEST_MAX_IMAGES).default([]),
+  /**
+   * Also email it to the parish's Friends email list once it is posted. Off
+   * unless the author ticks it: the request is about somebody, and sharing it
+   * beyond the parish's own members is the author's call to make.
+   */
+  sendToFriends: z.boolean().default(false),
 });
 export type PrayerRequestCreate = z.infer<typeof prayerRequestCreateSchema>;
 
@@ -831,6 +843,11 @@ export interface PrayerRequestDto {
   canReact: boolean;
   /** True when the caller wrote it; what puts a row in the "Yours" section. */
   isMine: boolean;
+  /**
+   * The author asked for it to be emailed to the Friends list too. Sent when it
+   * is posted, so on a pending request this is what will happen on approval.
+   */
+  sendToFriends: boolean;
   /** In the order each emoji was first used; always empty until it is posted. */
   reactions: ReactionDto[];
 }
@@ -1178,6 +1195,8 @@ export const groupPostAttachmentSchema = z.object({
   byteSize: z.number().int().positive(),
   width: z.number().int().positive().max(20000).optional(),
   height: z.number().int().positive().max(20000).optional(),
+  /** An IMAGE's JPEG copy was uploaded too, for the Friends list email -- see V44. */
+  emailCopy: z.boolean().optional(),
 });
 export type GroupPostAttachment = z.infer<typeof groupPostAttachmentSchema>;
 
@@ -1351,8 +1370,28 @@ export const groupPostCreateSchema = z
     event: groupEventFieldsSchema.optional(),
     poll: groupPollFieldsSchema.optional(),
     signup: groupSignupFieldsSchema.optional(),
+    /**
+     * Also email it to the parish's Friends email list. App administrators
+     * only (checked by the route), and only for a plain top-level message with
+     * words. Photos are shown in the email and files linked, through public
+     * links -- see V42__friends_email_list.sql and V43.
+     */
+    sendToFriends: z.boolean().default(false),
   })
   .superRefine((value, ctx) => {
+    if (value.sendToFriends) {
+      const reason =
+        value.kind !== "MESSAGE"
+          ? "Only a message can be sent to the Friends list, not an event, poll or sign-up"
+          : value.parentPostId
+            ? "A reply cannot be sent to the Friends list"
+            : !value.body
+              ? "Say something to send to the Friends list"
+              : null;
+      if (reason) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["sendToFriends"], message: reason });
+      }
+    }
     // Words, or at least a picture or file to show: an attachment alone is a message.
     if (value.kind === "MESSAGE" && !value.body && value.attachments.length === 0) {
       ctx.addIssue({
@@ -1929,6 +1968,18 @@ export interface GroupPostDto {
   canReport: boolean;
   /** A cancelled event its own author cancelled can be re-activated by that author. */
   canRestore: boolean;
+  /**
+   * Set when the message was also emailed to the Friends email list: PENDING
+   * until it has gone to everybody, then SENT with how many it reached. Null
+   * for everything else, and for a deleted message.
+   */
+  friendsEmail: GroupPostFriendsEmailDto | null;
+}
+
+export interface GroupPostFriendsEmailDto {
+  status: "PENDING" | "SENT";
+  /** Addresses it has gone to so far. */
+  recipients: number;
 }
 
 export interface GroupPostReportDto {
@@ -2269,6 +2320,67 @@ export type OrganizationWrite = z.infer<typeof organizationWriteSchema>;
  * handed -- or being able to change -- the parish name, its short name or the
  * Map View switch.
  */
+// ---------------------------------------------------------------------------
+// Friends email list
+// ---------------------------------------------------------------------------
+
+/** The most addresses one request may add -- a pasted spreadsheet column, not a mailing house. */
+export const FRIEND_EMAILS_ADD_MAX = 1000;
+
+/**
+ * Adding to the Friends email list: one address or a pasted batch. Each entry
+ * is checked on its own by the route, so one typo reports back as invalid
+ * rather than failing the rest.
+ */
+export const friendEmailsAddSchema = z.object({
+  emails: z.array(z.string().max(500)).min(1).max(FRIEND_EMAILS_ADD_MAX),
+});
+export type FriendEmailsAdd = z.infer<typeof friendEmailsAddSchema>;
+
+/**
+ * Pulls the address out of one pasted entry: `a@b.org`, `<a@b.org>` or
+ * `Ann Smith <a@b.org>`, trimmed and lower-cased. Null when it is not one.
+ */
+export function normalizeFriendEmail(entry: string): string | null {
+  const trimmed = entry.trim();
+  const bracketed = /<([^<>]+)>\s*$/.exec(trimmed);
+  const candidate = (bracketed ? bracketed[1]! : trimmed).trim().replace(/^mailto:/i, "");
+  const parsed = emailSchema.safeParse(candidate);
+  return parsed.success ? parsed.data : null;
+}
+
+/**
+ * Splits pasted text into entries: commas, semicolons and line breaks always
+ * separate, and so does whitespace between two bare addresses -- but not the
+ * space inside `Ann Smith <a@b.org>`.
+ */
+export function splitFriendEmails(text: string): string[] {
+  return text
+    .split(/[,;\n\r]+/)
+    .flatMap((part) => (part.includes("<") ? [part] : part.split(/\s+/)))
+    .map((part) => part.trim())
+    .filter((part) => part !== "");
+}
+
+export interface FriendEmailDto {
+  id: string;
+  email: string;
+  createdAt: string;
+  /** Set when they used the unsubscribe link; they are no longer sent anything. */
+  unsubscribedAt: string | null;
+}
+
+export interface FriendEmailsAddResultDto {
+  /** Newly on the list. */
+  added: string[];
+  /** Already there, and still subscribed. */
+  alreadyOnList: string[];
+  /** Already there, but they unsubscribed themselves -- left that way. */
+  unsubscribed: string[];
+  /** Entries that are not an email address, as they were typed. */
+  invalid: string[];
+}
+
 export interface OrganizationAddressDto {
   addressLine1: string | null;
   addressLine2: string | null;
@@ -2476,6 +2588,12 @@ export interface MeDto {
    * started it) so reloading mid-flow resumes it instead of losing it.
    */
   pendingEmailChange: PendingEmailChangeDto | null;
+  /**
+   * How many addresses on the acting parish's Friends email list are still
+   * subscribed. The SPA offers "Send to Friends list" and the prayer request
+   * checkbox only when there is somebody to send to.
+   */
+  friendsListCount: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -2735,7 +2853,11 @@ export type PhotoUpload = z.infer<typeof photoUploadSchema>;
  */
 export const prayerRequestImageUploadSchema = z.object({
   contentType: z.enum(PHOTO_UPLOAD_TYPES),
-  renditions: z.object({ thumb: renditionSizeSchema, full: renditionSizeSchema }),
+  renditions: z.object({
+    thumb: renditionSizeSchema,
+    full: renditionSizeSchema,
+    email: renditionSizeSchema.optional(),
+  }),
 });
 export type PrayerRequestImageUpload = z.infer<typeof prayerRequestImageUploadSchema>;
 
@@ -2776,7 +2898,11 @@ export const groupAttachmentUploadSchema = z.discriminatedUnion("kind", [
     kind: z.literal("IMAGE"),
     contentType: z.enum(PHOTO_UPLOAD_TYPES),
     filename: z.string().trim().min(1).max(255),
-    renditions: z.object({ thumb: renditionSizeSchema, full: renditionSizeSchema }),
+    renditions: z.object({
+      thumb: renditionSizeSchema,
+      full: renditionSizeSchema,
+      email: renditionSizeSchema.optional(),
+    }),
   }),
   z.object({
     kind: z.literal("FILE"),
@@ -2790,8 +2916,8 @@ export type GroupAttachmentUpload = z.infer<typeof groupAttachmentUploadSchema>;
 export interface GroupAttachmentUploadDto {
   photoKey: string;
   kind: GroupAttachmentKind;
-  /** One URL for a FILE, `{thumb, full}` for an IMAGE. */
-  uploadUrls: { file: string } | Record<PhotoRendition, string>;
+  /** One URL for a FILE, `{thumb, full}` (and `email` when asked) for an IMAGE. */
+  uploadUrls: { file: string } | (Record<PhotoRendition, string> & { email?: string });
 }
 
 export interface PhotoUploadDto {
@@ -2800,7 +2926,7 @@ export interface PhotoUploadDto {
    * stored in `photo_key` and handed back to the attach endpoint.
    */
   photoKey: string;
-  uploadUrls: Record<PhotoRendition, string> & { card?: string };
+  uploadUrls: Record<PhotoRendition, string> & { card?: string; email?: string };
 }
 
 /**

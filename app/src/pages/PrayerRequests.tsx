@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   PRAYER_REQUEST_BODY_MAX,
@@ -40,6 +40,7 @@ import {
   useNow,
 } from "../components/ui";
 import { useMarkReadWhenSeen } from "../components/useMarkReadWhenSeen";
+import { FriendsListBadge } from "../components/FriendsListBadge";
 
 /**
  * The prayer requests page.
@@ -60,7 +61,7 @@ interface Feed {
 }
 
 export function PrayerRequests() {
-  const { me, canApprovePrayerRequests, organizationId } = useMe();
+  const { me, canApprovePrayerRequests, organizationId, friendsListCount } = useMe();
   const queryClient = useQueryClient();
   const [composing, setComposing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<PrayerRequestDto | null>(null);
@@ -290,6 +291,7 @@ export function PrayerRequests() {
       {composing && (
         <ComposeModal
           postsDirectly={canApprovePrayerRequests}
+          friendsListCount={friendsListCount}
           onClose={() => setComposing(false)}
           onPosted={async () => {
             setComposing(false);
@@ -385,6 +387,14 @@ function RequestBody({ request }: { request: PrayerRequestDto }) {
         <p className="text-sm text-ink-muted">
           <AuthorLink request={request} />
         </p>
+        {request.sendToFriends && (
+          <p className="mt-1">
+            <FriendsListBadge
+              label="Will be emailed to Friends list"
+              title="The author asked for this to be emailed to the church's Friends list once it is posted."
+            />
+          </p>
+        )}
         {/* whitespace-pre-line so the paragraph breaks someone typed survive;
             overflow-wrap:anywhere so a long address wraps inside the card. */}
         <p className="mt-2 whitespace-pre-line break-words text-ink [overflow-wrap:anywhere]">
@@ -435,6 +445,20 @@ function RequestCard({
             <div className="flex flex-wrap items-center gap-2">
               <p className="min-w-0 truncate font-bold text-ink">{request.title}</p>
               <StatusBadge request={request} />
+              {request.sendToFriends && (
+                <FriendsListBadge
+                  label={
+                    request.status === "APPROVED"
+                      ? "Shared with Friends list"
+                      : "Will email Friends list"
+                  }
+                  title={
+                    request.status === "APPROVED"
+                      ? "Also emailed to the church's Friends list (sent within a minute or two of posting)."
+                      : "Will also be emailed to the church's Friends list once it is posted."
+                  }
+                />
+              )}
             </div>
             <p className="text-sm text-ink-muted">
               <AuthorLink request={request} />
@@ -643,26 +667,47 @@ function DeclineModal({
  */
 function ComposeModal({
   postsDirectly,
+  friendsListCount,
   onClose,
   onPosted,
 }: {
   /** Whether the caller may post without review, which changes what to promise. */
   postsDirectly: boolean;
+  /** Addresses on the Friends email list; with none, the option is not offered. */
+  friendsListCount: number;
   onClose: () => void;
   onPosted: () => Promise<void>;
 }) {
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
+  // Off unless the author ticks it: sharing beyond the parish is their call.
+  const [sendToFriends, setSendToFriends] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const picker = useAttachmentPicker();
+  // The box may be ticked after the photos are added, so while there is a
+  // list at all each photo also goes up as a JPEG for the Friends list email.
+  const picker = useAttachmentPicker({ emailCopy: friendsListCount > 0 });
+  /*
+   * The count rides on /me, which is read once and kept for a while; another
+   * admin may have emptied the list since. Ask again on opening so the
+   * checkbox is only offered while there is somebody to send to.
+   */
+  const { reload } = useMe();
+  useEffect(() => {
+    void reload().catch(() => undefined);
+  }, [reload]);
 
   async function submit(): Promise<void> {
     setError(null);
     setFieldErrors({});
 
-    const parsed = prayerRequestCreateSchema.safeParse({ title, body, images: picker.images });
+    const parsed = prayerRequestCreateSchema.safeParse({
+      title,
+      body,
+      images: picker.images,
+      sendToFriends: sendToFriends && friendsListCount > 0,
+    });
     if (!parsed.success) {
       const errors: Record<string, string> = {};
       for (const issue of parsed.error.issues) {
@@ -766,6 +811,27 @@ function ComposeModal({
           )}
           {picker.elements}
         </div>
+
+        {friendsListCount > 0 && (
+          <label className="tap-target flex items-start gap-3 text-sm">
+            <input
+              type="checkbox"
+              className="mt-1 h-4 w-4 accent-primary"
+              checked={sendToFriends}
+              onChange={(event) => setSendToFriends(event.target.checked)}
+            />
+            <span>
+              <span className="font-bold text-ink">Also email this to the Friends list</span>
+              <span className="mt-1 block text-ink-muted">
+                {friendsListCount === 1
+                  ? "1 person outside the app"
+                  : `${friendsListCount} people outside the app`}{" "}
+                on the church&apos;s Friends email list will get it by email
+                {postsDirectly ? "" : " once it is posted"}, photos included.
+              </span>
+            </span>
+          </label>
+        )}
 
         {error && (
           <p role="alert" className="font-bold text-primary">

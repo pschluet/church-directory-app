@@ -50,6 +50,7 @@ export interface PrayerRequestRow {
   posted_at: Date | string | null;
   decided_at: Date | string | null;
   rejection_reason: string | null;
+  send_to_friends: boolean;
   images: PrayerRequestImageRow[] | null;
   reactions: ReactionRow[];
 }
@@ -94,6 +95,7 @@ export const PRAYER_REQUEST_SELECT = `
          pr.posted_at,
          pr.decided_at,
          pr.rejection_reason,
+         pr.send_to_friends,
          (
            select coalesce(
                     json_agg(
@@ -196,6 +198,7 @@ export function toPrayerRequest(row: PrayerRequestRow, caller: Caller): PrayerRe
     canDelete: canDeletePrayerRequest(caller, row),
     canReact: canReactToPrayerRequest(caller, row),
     isMine,
+    sendToFriends: row.send_to_friends,
     reactions: toReactionDtos(row.reactions, caller.personId),
   };
 }

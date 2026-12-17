@@ -104,6 +104,7 @@ routes.post("/prayer-request-image", async (c) => {
   const uploadUrls = await presignUploads(photoKey, payload.contentType, {
     thumb: payload.renditions.thumb.contentLength,
     full: payload.renditions.full.contentLength,
+    email: payload.renditions.email?.contentLength,
   });
 
   const body: PhotoUploadDto = { photoKey, uploadUrls };
@@ -139,6 +140,7 @@ routes.post("/group-attachment", async (c) => {
           uploadUrls: await presignUploads(photoKey, payload.contentType, {
             thumb: payload.renditions.thumb.contentLength,
             full: payload.renditions.full.contentLength,
+            email: payload.renditions.email?.contentLength,
           }),
         }
       : {

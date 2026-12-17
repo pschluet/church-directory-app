@@ -139,12 +139,19 @@ export async function uploadPrayerRequestImage(renditions: Renditions): Promise<
       renditions: {
         thumb: { contentLength: renditions.blobs.thumb.size },
         full: { contentLength: renditions.blobs.full.size },
+        ...emailRendition(renditions),
       },
     },
   });
 
   await putRenditions(uploadUrls, renditions);
   return photoKey;
+}
+
+/** The JPEG copy's length, for the presign request, when there is one. */
+function emailRendition(renditions: Renditions): { email?: { contentLength: number } } {
+  const email = renditions.blobs.email;
+  return email ? { email: { contentLength: email.size } } : {};
 }
 
 /**
@@ -160,7 +167,7 @@ async function putRenditions(
 ): Promise<void> {
   // The card rendition only exists for a family crop with a second framing, so
   // it is PUT alongside thumb/full only when both a blob and a URL turned up.
-  const names = [...PHOTO_RENDITIONS, "card"] as const;
+  const names = [...PHOTO_RENDITIONS, "card", "email"] as const;
   await Promise.all(
     names.map(async (rendition) => {
       const blob = renditions.blobs[rendition];
@@ -169,7 +176,8 @@ async function putRenditions(
       const put = await fetch(url, {
         method: "PUT",
         headers: {
-          "content-type": renditions.contentType,
+          // The email copy is JPEG whatever the others are; its URL is signed so.
+          "content-type": rendition === "email" ? "image/jpeg" : renditions.contentType,
           "cache-control": "public, max-age=31536000, immutable",
         },
         body: blob,
@@ -220,6 +228,7 @@ export async function uploadGroupImageAttachment(
         renditions: {
           thumb: { contentLength: renditions.blobs.thumb.size },
           full: { contentLength: renditions.blobs.full.size },
+          ...emailRendition(renditions),
         },
       },
     }

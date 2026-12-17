@@ -92,6 +92,13 @@ describe("presignUploads", () => {
     const urls = await presignUploads(key, "image/webp", { thumb: 100, full: 200, card: 50 });
     expect(urls.card).toBe(`/${key}card`);
   });
+
+  it("presigns the JPEG copy for a Friends list email only when asked", async () => {
+    const key = `photos/${ORG}/group-post/${PERSON}/01ABCDEF/`;
+    expect((await presignUploads(key, "image/webp", { thumb: 1, full: 2 })).email).toBeUndefined();
+    const urls = await presignUploads(key, "image/webp", { thumb: 1, full: 2, email: 3 });
+    expect(urls.email).toBe(`/${key}email`);
+  });
 });
 
 /**
@@ -145,6 +152,15 @@ describe("deletePhoto", () => {
     expect(deletedKeys(send)).toEqual(
       expect.arrayContaining([`${key}thumb`, `${key}full`, `${key}card`])
     );
+  });
+
+  it("deletes a post or prayer image's JPEG copy too", async () => {
+    for (const kind of ["group-post", "prayer-request"]) {
+      const { deletePhoto, send } = await load();
+      const key = `photos/${ORG}/${kind}/${PERSON}/01ABCDEF/`;
+      await deletePhoto(key);
+      expect(deletedKeys(send).sort()).toEqual([`${key}email`, `${key}full`, `${key}thumb`].sort());
+    }
   });
 
   it("asks for exactly the same two objects as before for a person key", async () => {

@@ -448,6 +448,81 @@ export async function sendNotificationEmail(
   await send(to, renderNotificationEmail(params));
 }
 
+// ---------------------------------------------------------------------------
+// Friends email list
+// ---------------------------------------------------------------------------
+
+/**
+ * A group message or prayer request, mailed to somebody on a parish's Friends
+ * email list -- a person with no account. Built by services/friend-email.ts.
+ *
+ * Unlike a notification email there is no button: the reader cannot sign in,
+ * so a link into the app would only ever reach the sign-in page. Everything
+ * worth reading is in the email itself.
+ *
+ * The footer says why it arrived and how to stop it, with the same
+ * List-Unsubscribe headers as a notification email -- for the same
+ * deliverability reason, and doubly so for readers who never asked the app
+ * itself for anything.
+ */
+export function renderFriendEmail(params: {
+  organizationName: string;
+  /** "Prayer request" or "Message". */
+  label: string;
+  /** The prayer request's title, or the group's name. */
+  heading: string;
+  /** "From Mary Smith". */
+  context: string | null;
+  subject: string;
+  content: EmailContent;
+  unsubscribeUrl: string;
+  oneClickUnsubscribeUrl: string;
+}): RenderedEmail {
+  const why = `You are getting this because ${params.organizationName} added you to its Friends email list.`;
+
+  const text = [
+    `${params.label.toUpperCase()}: ${params.heading}`,
+    ...(params.context ? [params.context] : []),
+    ...contentText(params.content),
+    "",
+    "----",
+    "",
+    why,
+    `Stop these emails: ${params.unsubscribeUrl}`,
+  ].join("\n");
+
+  const html = emailLayout({
+    heading: params.organizationName,
+    bodyHtml: `          <p style="margin:0 0 6px;font-size:12px;font-weight:bold;letter-spacing:0.5px;text-transform:uppercase;color:#b42d23;">${escapeHtml(params.label)}</p>
+          <p style="margin:0;font-size:18px;font-weight:bold;color:#333333;">${escapeHtml(params.heading)}</p>${
+            params.context
+              ? `
+          <p style="margin:4px 0 0;font-size:14px;color:#6b6b6b;">${escapeHtml(params.context)}</p>`
+              : ""
+          }
+          ${contentHtml(params.content)}`,
+    footerHtml: `${escapeHtml(why)}<br>
+          <a href="${escapeHtml(params.unsubscribeUrl)}" style="color:#6b6b6b;">Unsubscribe</a>`,
+  });
+
+  return {
+    subject: params.subject,
+    text,
+    html,
+    headers: [
+      { name: "List-Unsubscribe", value: `<${params.oneClickUnsubscribeUrl}>` },
+      { name: "List-Unsubscribe-Post", value: "List-Unsubscribe=One-Click" },
+    ],
+  };
+}
+
+export async function sendFriendEmail(
+  to: string,
+  params: Parameters<typeof renderFriendEmail>[0]
+): Promise<void> {
+  await send(to, renderFriendEmail(params));
+}
+
 /** "name@example.com" -> "n***@example.com", for a notice that names the new address without fully disclosing it. */
 function maskEmail(email: string): string {
   const [local, domain] = email.split("@");

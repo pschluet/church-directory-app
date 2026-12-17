@@ -69,6 +69,11 @@ import {
   fanOutGroupPostReport,
 } from "../services/group-notifications";
 import { unreadGroupMessageCounts } from "../services/notifications";
+import {
+  FRIEND_EMAIL_GRACE_MS,
+  assertCanSendToFriends,
+  queueFriendEmail,
+} from "../services/friend-email";
 import { messagePath, withArrival } from "../notification-links";
 import { sendToUsers, type PushPayload } from "../services/push";
 import {
@@ -1173,10 +1178,14 @@ async function insertAttachments(
   if (attachments.length === 0) return;
   await tx.query(
     `insert into group_post_attachments
-       (post_id, photo_key, kind, filename, content_type, byte_size, width, height, position)
-     select $1, key, kind, filename, content_type, byte_size, width, height, position - 1 + $9
-       from unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::int[], $7::int[], $8::int[])
-            with ordinality as t(key, kind, filename, content_type, byte_size, width, height, position)`,
+       (post_id, photo_key, kind, filename, content_type, byte_size, width, height, email_copy,
+        position)
+     select $1, key, kind, filename, content_type, byte_size, width, height, email_copy,
+            position - 1 + $9
+       from unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::int[], $7::int[], $8::int[],
+                   $10::boolean[])
+            with ordinality as t(key, kind, filename, content_type, byte_size, width, height,
+                                 email_copy, position)`,
     [
       postId,
       attachments.map((a) => a.photoKey),
@@ -1187,6 +1196,8 @@ async function insertAttachments(
       attachments.map((a) => a.width ?? null),
       attachments.map((a) => a.height ?? null),
       startPosition,
+      // Only an image has one; a FILE claiming a copy is simply not believed.
+      attachments.map((a) => a.kind === "IMAGE" && (a.emailCopy ?? false)),
     ]
   );
 }
@@ -1254,6 +1265,7 @@ routes.post("/:id/posts", async (c) => {
   if (payload.kind === "SIGNUP" && payload.signup?.recipientPersonId) {
     await assertPersonInOrganization(db, payload.signup.recipientPersonId, organizationId);
   }
+  if (payload.sendToFriends) await assertCanSendToFriends(db, caller, organizationId);
 
   let notifiedPost: string[] = [];
   let notifiedMention: string[] = [];
@@ -1343,6 +1355,15 @@ routes.post("/:id/posts", async (c) => {
       mentionedAppUserIds: payload.mentionedAppUserIds,
       everyone: payload.mentionsEveryone,
     });
+
+    if (payload.sendToFriends) {
+      await queueFriendEmail(tx, {
+        organizationId,
+        groupPostId: created.id,
+        createdByPersonId: caller.personId,
+        delayMs: FRIEND_EMAIL_GRACE_MS,
+      });
+    }
 
     // Their message is here; "typing" ends now rather than after the window.
     await clearTyping(tx, id, caller.appUserId);

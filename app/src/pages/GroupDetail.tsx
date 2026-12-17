@@ -57,6 +57,7 @@ import {
   todayIso,
 } from "../lib/format";
 import { useMe } from "../context/MeContext";
+import { EnvelopeIcon, FriendsListBadge } from "../components/FriendsListBadge";
 import { Avatar } from "../components/Avatar";
 import { LinkifiedText } from "../components/LinkifiedText";
 import { LocationAutocomplete } from "../components/AddressAutocomplete";
@@ -2128,6 +2129,22 @@ export function ChatRow({
               </div>
             )}
             <AttachmentStrip attachments={post.attachments} onMediaLoad={onMediaLoad} />
+            {post.friendsEmail && (
+              <p className="mt-1">
+                <FriendsListBadge
+                  label={
+                    post.friendsEmail.status === "SENT"
+                      ? "Sent to Friends list"
+                      : "Sending to Friends list…"
+                  }
+                  title={
+                    post.friendsEmail.status === "SENT"
+                      ? `Also emailed to ${post.friendsEmail.recipients} ${post.friendsEmail.recipients === 1 ? "person" : "people"} on the church’s Friends list.`
+                      : "Also being emailed to the church’s Friends list."
+                  }
+                />
+              </p>
+            )}
             <ReactionBar
               post={post}
               toggle={reactionToggle}
@@ -3148,7 +3165,29 @@ export function ChatComposer({
   const [signupOpen, setSignupOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const picker = useGroupAttachmentPicker();
+  /*
+   * "Send to Friends list": also email this message to the church's addresses
+   * outside the app. App administrators only, top-level messages only, and
+   * only while there is somebody on the list. Photos and files go along (shown
+   * in the email, or linked); events, polls and sign-ups do not, because none
+   * of those work for somebody who cannot open the app.
+   */
+  const { isAdmin, friendsListCount, reload: reloadMe } = useMe();
+  const canSendToFriends = isAdmin && !parentPostId && (friendsListCount ?? 0) > 0;
+  const [toFriends, setToFriends] = useState(false);
+  const sendingToFriends = toFriends && canSendToFriends && !editing;
+  // Any picture this admin adds might end up in a Friends list email -- the
+  // choice can be made after the picture -- so each also goes up as a JPEG,
+  // which every mail app can show (Outlook for Windows cannot show WebP).
+  const picker = useGroupAttachmentPicker({ emailCopy: canSendToFriends });
+  /*
+   * The list's size comes from /me, read once and kept for a while; refresh it
+   * when an admin opens a group so the + menu never offers an emptied list.
+   */
+  const offersFriends = isAdmin && !parentPostId;
+  useEffect(() => {
+    if (offersFriends) void reloadMe().catch(() => undefined);
+  }, [offersFriends, reloadMe]);
   const mentionable = useMentionable(members);
   const mentionableGroups = useMentionableGroups();
   // The names of the groups a message being edited # mentions, for the box.
@@ -3273,7 +3312,10 @@ export function ChatComposer({
   }
 
   // Words, or a picture or file with no words. Not while one is still uploading.
-  const canSend = hasText || (picker.attachments.length > 0 && !picker.busy);
+  // To the Friends list there must be words, so the email says something.
+  const canSend = sendingToFriends
+    ? hasText && !picker.busy
+    : hasText || (picker.attachments.length > 0 && !picker.busy);
 
   async function submit(): Promise<void> {
     if (editing) return void saveEdit();
@@ -3290,10 +3332,13 @@ export function ChatComposer({
           mentionedAppUserIds: findMentionedAppUserIds(toPlainText(body), mentionable),
           mentionsEveryone: hasEveryoneMention(toPlainText(body)),
           attachments: picker.attachments,
+          ...(sendingToFriends ? { sendToFriends: true } : {}),
         },
       });
       setBody("");
       picker.reset();
+      // Each message is chosen for the list on its own; the next starts off.
+      setToFriends(false);
       await onPosted();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not post that");
@@ -3310,7 +3355,11 @@ export function ChatComposer({
     attachmentCount > 0 ||
     eventOpen ||
     pollOpen ||
-    signupOpen;
+    signupOpen ||
+    sendingToFriends;
+
+  // A message emailed to the Friends list cannot become an event, poll or sign-up.
+  const messageOnly = sendingToFriends || (editing != null && editing.friendsEmail != null);
 
   // An edit can add pictures and files, but a message cannot become an event or a poll.
   const plusMenu = (
@@ -3334,14 +3383,22 @@ export function ChatComposer({
       >
         Photo or file
       </MenuItem>
-      {canStartEventOrPoll && !editing && (
+      {canStartEventOrPoll && !editing && !messageOnly && (
         <MenuItem onSelect={() => setEventOpen(true)}>Event…</MenuItem>
       )}
-      {canStartEventOrPoll && !editing && (
+      {canStartEventOrPoll && !editing && !messageOnly && (
         <MenuItem onSelect={() => setPollOpen(true)}>Poll…</MenuItem>
       )}
-      {canStartEventOrPoll && !editing && (
+      {canStartEventOrPoll && !editing && !messageOnly && (
         <MenuItem onSelect={() => setSignupOpen(true)}>Sign-up…</MenuItem>
+      )}
+      {canSendToFriends && !editing && (
+        <MenuItem onSelect={() => setToFriends((on) => !on)}>
+          <span className="flex items-center gap-2">
+            <EnvelopeIcon className="h-4 w-4 text-accent" />
+            {toFriends ? "Don’t send to Friends list" : "Send to Friends list"}
+          </span>
+        </MenuItem>
       )}
     </MenuButton>
   );
@@ -3362,6 +3419,38 @@ export function ChatComposer({
           </svg>
           Editing message
         </p>
+      )}
+      {editing?.friendsEmail && (
+        <p className="flex items-center gap-1.5 px-1 text-xs text-ink-muted">
+          <EnvelopeIcon />
+          {editing.friendsEmail.status === "SENT"
+            ? "Already emailed to the Friends list: changes only show in the app."
+            : "Being emailed to the Friends list: changes made in the next minute or two are included."}
+        </p>
+      )}
+      {sendingToFriends && (
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-xl border border-accent/40 bg-accent/10 px-3 py-2 text-sm text-ink"
+        >
+          <EnvelopeIcon className="h-4 w-4 text-accent" />
+          <span className="min-w-0 flex-1">
+            <span className="font-bold">Also emailing the Friends list</span>
+            <span className="text-ink-muted">
+              {" "}
+              · {friendsListCount} {friendsListCount === 1 ? "person" : "people"} outside the app.
+              Photos and files are included; no events, polls or sign-ups.
+            </span>
+          </span>
+          <button
+            type="button"
+            aria-label="Don’t send to Friends list"
+            onClick={() => setToFriends(false)}
+            className="tap-target inline-flex size-7 shrink-0 items-center justify-center rounded-full text-ink-muted hover:bg-surface hover:text-primary"
+          >
+            <CloseIcon />
+          </button>
+        </div>
       )}
       {(picker.attachments.length > 0 || keptAttachments.length > 0) && (
         <ul className="flex flex-wrap gap-2">
@@ -3420,7 +3509,7 @@ export function ChatComposer({
           expanded
             ? "flex-col rounded-3xl px-2 pb-1.5 pt-1"
             : "items-center gap-1 rounded-full px-1.5 py-0.5"
-        } ${editing ? "border-accent" : "border-line"}`}
+        } ${editing || sendingToFriends ? "border-accent" : "border-line"}`}
         onPointerDownCapture={() => {
           pressedInside.current = Date.now();
         }}

@@ -59,6 +59,8 @@ export const qk = {
    * one they looked at first.
    */
   churchAddress: (orgId: string | null) => [...qk.org(orgId), "church-address"] as const,
+  /** The Friends email list, keyed like the church address and for the same reason. */
+  friendEmails: (orgId: string | null) => [...qk.org(orgId), "friend-emails"] as const,
 
   directoryRoot: (orgId: string | null) => [...qk.org(orgId), "directory"] as const,
   directory: (orgId: string | null, accountHoldersOnly: boolean) =>

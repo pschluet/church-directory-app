@@ -36,8 +36,19 @@ export interface GroupAttachmentPicker {
 
 const ACCEPT = [...PHOTO_CONTENT_TYPES, ...GROUP_DOCUMENT_CONTENT_TYPES].join(",");
 
-export function useGroupAttachmentPicker(): GroupAttachmentPicker {
+export function useGroupAttachmentPicker(
+  options: {
+    /**
+     * Also upload a JPEG copy of each picture, for a message that may be
+     * emailed to the Friends list. Read when a file is picked, so it can
+     * change between renders.
+     */
+    emailCopy?: boolean;
+  } = {}
+): GroupAttachmentPicker {
   const inputRef = useRef<HTMLInputElement>(null);
+  const emailCopy = useRef(false);
+  emailCopy.current = options.emailCopy ?? false;
   const [attachments, setAttachments] = useState<GroupPostAttachment[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -75,7 +86,8 @@ export function useGroupAttachmentPicker(): GroupAttachmentPicker {
             const renditions = await renderRenditions(
               working,
               { main: { x: 0, y: 0, width: working.width, height: working.height } },
-              "attachment"
+              "attachment",
+              { emailCopy: emailCopy.current }
             );
             const { photoKey, width, height } = await uploadGroupImageAttachment(
               file.name,
@@ -92,6 +104,7 @@ export function useGroupAttachmentPicker(): GroupAttachmentPicker {
                 byteSize: renditions.blobs.full.size,
                 width,
                 height,
+                ...(renditions.blobs.email ? { emailCopy: true } : {}),
               },
             ]);
           } else {

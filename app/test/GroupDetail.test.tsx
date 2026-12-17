@@ -42,6 +42,8 @@ vi.mock("../src/lib/api", async () => {
  * test that wants to say "a picture has been added" swaps in a fixed state.
  */
 const pickerOverride: { value: Partial<GroupAttachmentPicker> | null } = { value: null };
+/** What the composer last asked the picker for. */
+const pickerOptions: { value: { emailCopy?: boolean } | undefined } = { value: undefined };
 
 vi.mock("../src/components/useGroupAttachmentPicker", async () => {
   const actual = await vi.importActual<typeof import("../src/components/useGroupAttachmentPicker")>(
@@ -49,8 +51,9 @@ vi.mock("../src/components/useGroupAttachmentPicker", async () => {
   );
   return {
     ...actual,
-    useGroupAttachmentPicker: () => {
-      const real = actual.useGroupAttachmentPicker();
+    useGroupAttachmentPicker: (options?: { emailCopy?: boolean }) => {
+      pickerOptions.value = options;
+      const real = actual.useGroupAttachmentPicker(options);
       return pickerOverride.value ? { ...real, ...pickerOverride.value } : real;
     },
   };
@@ -71,7 +74,8 @@ vi.mock("../src/components/EmojiPickerPanel", () => ({
   ),
 }));
 
-const adminState = { isAdmin: false };
+const adminState = { isAdmin: false, friendsListCount: 0 };
+const reloadMe = vi.fn(async () => undefined);
 
 vi.mock("../src/context/MeContext", () => ({
   useMe: () => ({
@@ -80,6 +84,8 @@ vi.mock("../src/context/MeContext", () => ({
       person: { id: "person-me", firstName: "Me", lastName: "Myself" },
     } as unknown as MeDto,
     isAdmin: adminState.isAdmin,
+    friendsListCount: adminState.friendsListCount,
+    reload: reloadMe,
     organizationId: "org-1",
     maps: null,
   }),
@@ -179,6 +185,7 @@ function post(overrides: Partial<GroupPostDto> = {}): GroupPostDto {
     canDelete: false,
     canReport: false,
     canRestore: false,
+    friendsEmail: null,
     ...overrides,
   };
 }
@@ -317,6 +324,7 @@ describe("GroupDetail", () => {
   beforeEach(() => {
     apiMock.mockReset();
     adminState.isAdmin = false;
+    adminState.friendsListCount = 0;
     pickerOverride.value = null;
     seq = 0;
     resetRecentReactions();
@@ -655,6 +663,144 @@ describe("GroupDetail", () => {
       await userEvent.click(copy);
       expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/groups/g1`);
       expect(await within(dialog).findByRole("button", { name: "Copied" })).toBeInTheDocument();
+    });
+  });
+
+  describe("sending to the Friends list", () => {
+    const openPlus = async () =>
+      userEvent.click(await screen.findByRole("button", { name: "Add to this message" }));
+
+    it("is not offered to a member who is not an app administrator", async () => {
+      adminState.friendsListCount = 3;
+      stub();
+      renderPage();
+      await openPlus();
+      expect(screen.queryByRole("menuitem", { name: /Friends list/ })).toBeNull();
+    });
+
+    it("is not offered while the list is empty", async () => {
+      adminState.isAdmin = true;
+      stub();
+      renderPage();
+      await openPlus();
+      expect(screen.queryByRole("menuitem", { name: /Friends list/ })).toBeNull();
+    });
+
+    it("checks the list again when an administrator opens the group", async () => {
+      adminState.isAdmin = true;
+      reloadMe.mockClear();
+      stub();
+      renderPage();
+      await screen.findByRole("button", { name: "Add to this message" });
+      expect(reloadMe).toHaveBeenCalled();
+    });
+
+    it("has an administrator's pictures also saved as JPEG for the email", async () => {
+      adminState.isAdmin = true;
+      adminState.friendsListCount = 3;
+      stub();
+      renderPage();
+      await screen.findByRole("button", { name: "Add to this message" });
+      expect(pickerOptions.value).toEqual({ emailCopy: true });
+    });
+
+    it("makes no JPEG copies when the message cannot go to the list", async () => {
+      adminState.isAdmin = true;
+      stub();
+      renderPage();
+      await screen.findByRole("button", { name: "Add to this message" });
+      expect(pickerOptions.value).toEqual({ emailCopy: false });
+    });
+
+    it("does not check the list for a member", async () => {
+      reloadMe.mockClear();
+      stub();
+      renderPage();
+      await screen.findByRole("button", { name: "Add to this message" });
+      expect(reloadMe).not.toHaveBeenCalled();
+    });
+
+    it("lets an administrator send a words-only message to the list", async () => {
+      adminState.isAdmin = true;
+      adminState.friendsListCount = 3;
+      stub();
+      renderPage();
+      await openPlus();
+      await userEvent.click(screen.getByRole("menuitem", { name: "Send to Friends list" }));
+
+      // The reminder says who will get it, and that it is words only.
+      const status = await screen.findByText("Also emailing the Friends list");
+      expect(status.closest("[role=status]")).toHaveTextContent("3 people outside the app");
+
+      expect(status.closest("[role=status]")).toHaveTextContent("Photos and files are included");
+
+      // While it is on, photos and files still can be added, but nothing else.
+      await openPlus();
+      expect(screen.getByRole("menuitem", { name: "Photo or file" })).toBeInTheDocument();
+      expect(screen.queryByRole("menuitem", { name: "Event…" })).toBeNull();
+      expect(screen.queryByRole("menuitem", { name: "Poll…" })).toBeNull();
+      expect(screen.queryByRole("menuitem", { name: "Sign-up…" })).toBeNull();
+      await userEvent.keyboard("{Escape}");
+
+      const bar = screen.getByRole("textbox", { name: "Message" });
+      await typeInBar(bar, "Fish fry Friday{Enter}");
+      await waitFor(() =>
+        expect(apiMock).toHaveBeenCalledWith(
+          "/groups/g1/posts",
+          expect.objectContaining({
+            method: "POST",
+            body: expect.objectContaining({ body: "Fish fry Friday", sendToFriends: true }),
+          })
+        )
+      );
+      // Each message is chosen on its own: the next one starts off.
+      await waitFor(() => expect(screen.queryByText("Also emailing the Friends list")).toBeNull());
+    });
+
+    it("can be switched off again before sending", async () => {
+      adminState.isAdmin = true;
+      adminState.friendsListCount = 1;
+      stub();
+      renderPage();
+      await openPlus();
+      await userEvent.click(screen.getByRole("menuitem", { name: "Send to Friends list" }));
+      expect(await screen.findByText(/1 person outside the app/)).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Don’t send to Friends list" }));
+      expect(screen.queryByText("Also emailing the Friends list")).toBeNull();
+
+      const bar = screen.getByRole("textbox", { name: "Message" });
+      await typeInBar(bar, "Members only{Enter}");
+      await waitFor(() =>
+        expect(apiMock).toHaveBeenCalledWith(
+          "/groups/g1/posts",
+          expect.objectContaining({
+            body: expect.not.objectContaining({ sendToFriends: true }),
+          })
+        )
+      );
+    });
+
+    it("marks a message that went to the list", async () => {
+      stub({
+        pages: [
+          {
+            posts: [
+              post({ body: "Fish fry Friday", friendsEmail: { status: "SENT", recipients: 40 } }),
+              post({ body: "Still going", friendsEmail: { status: "PENDING", recipients: 0 } }),
+              post({ body: "Members only" }),
+            ],
+            nextCursor: null,
+          },
+        ],
+      });
+      renderPage();
+      const sent = await screen.findByText("Sent to Friends list");
+      expect(sent.closest("[title]")).toHaveAttribute(
+        "title",
+        "Also emailed to 40 people on the church’s Friends list."
+      );
+      expect(screen.getByText("Sending to Friends list…")).toBeInTheDocument();
+      expect(screen.getAllByText(/to Friends list/)).toHaveLength(2);
     });
   });
 

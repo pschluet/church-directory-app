@@ -283,7 +283,12 @@ export interface RenderCrops {
 
 export interface Renditions {
   contentType: "image/webp" | "image/jpeg";
-  blobs: { thumb: Blob; full: Blob; card?: Blob };
+  /**
+   * `email` is a JPEG of `full`, made only when asked for and only when `full`
+   * is not JPEG already: what a Friends list email shows, because Outlook for
+   * Windows cannot show WebP. Always `image/jpeg`, whatever `contentType` says.
+   */
+  blobs: { thumb: Blob; full: Blob; card?: Blob; email?: Blob };
   /**
    * The `full` rendition's size -- the *main* crop's -- so the UI can reserve
    * its box. The card's ratio is fixed, so it needs no dimensions of its own.
@@ -319,7 +324,8 @@ async function renderOne(
 export async function renderRenditions(
   source: WorkingImage,
   crops: RenderCrops,
-  owner: RenditionOwner
+  owner: RenditionOwner,
+  options: { emailCopy?: boolean } = {}
 ): Promise<Renditions> {
   const bounds = { width: source.width, height: source.height };
   const main = clampCrop(crops.main, bounds);
@@ -354,9 +360,21 @@ export async function renderRenditions(
     );
   }
 
+  // A JPEG `full` already is the copy; there is nothing to gain from a second.
+  let email: Blob | undefined;
+  if (options.emailCopy && contentType !== "image/jpeg") {
+    email = await renderOne(
+      source,
+      main,
+      renditionSize(main, owner, "full"),
+      "image/jpeg",
+      RENDITION_QUALITY.full
+    );
+  }
+
   return {
     contentType,
-    blobs: { thumb, full, ...(card ? { card } : {}) },
+    blobs: { thumb, full, ...(card ? { card } : {}), ...(email ? { email } : {}) },
     size: renditionSize(main, owner, "full"),
   };
 }

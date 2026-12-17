@@ -29,6 +29,7 @@ import {
   type PrayerRequestDto,
   type PrayerRequestsLiveDto,
 } from "../types";
+import { hasSubscribedFriends, queueFriendEmail } from "../services/friend-email";
 
 /**
  * Prayer requests: writing one, reviewing one, and reading the page.
@@ -228,6 +229,9 @@ routes.post("/", async (c) => {
    * in anyone's review queue.
    */
   const postDirectly = caller.canApprovePrayerRequests;
+  // A checkbox ticked against a list that has since emptied is dropped rather
+  // than refused: the request itself is what matters, and nothing could be sent.
+  const sendToFriends = payload.sendToFriends && (await hasSubscribedFriends(db, organizationId));
   let notified: string[] = [];
 
   const created = await db.transaction(async (tx) => {
@@ -235,14 +239,15 @@ routes.post("/", async (c) => {
       tx,
       `insert into prayer_requests
          (organization_id, author_person_id, title, body,
-          status, posted_at, decided_at, decided_by_person_id)
+          status, posted_at, decided_at, decided_by_person_id, send_to_friends)
        values ($1, $2, $3, $4,
                case when $5 then 'APPROVED' else 'PENDING' end,
                case when $5 then now() end,
                case when $5 then now() end,
-               case when $5 then $2::uuid end)
+               case when $5 then $2::uuid end,
+               $6)
        returning id`,
-      [organizationId, caller.personId, payload.title, payload.body, postDirectly]
+      [organizationId, caller.personId, payload.title, payload.body, postDirectly, sendToFriends]
     );
     const id = row!.id;
 
@@ -250,15 +255,17 @@ routes.post("/", async (c) => {
     // the order the author arranged them in is the order everyone reads.
     if (payload.images.length > 0) {
       await tx.query(
-        `insert into prayer_request_images (prayer_request_id, photo_key, width, height, position)
-         select $1, key, width, height, position - 1
-           from unnest($2::text[], $3::int[], $4::int[])
-                with ordinality as t(key, width, height, position)`,
+        `insert into prayer_request_images
+           (prayer_request_id, photo_key, width, height, email_copy, position)
+         select $1, key, width, height, email_copy, position - 1
+           from unnest($2::text[], $3::int[], $4::int[], $5::boolean[])
+                with ordinality as t(key, width, height, email_copy, position)`,
         [
           id,
           payload.images.map((image) => image.photoKey),
           payload.images.map((image) => image.width),
           payload.images.map((image) => image.height),
+          payload.images.map((image) => image.emailCopy ?? false),
         ]
       );
     }
@@ -273,6 +280,13 @@ routes.post("/", async (c) => {
         organizationId,
         actingPersonId: caller.personId,
       });
+      if (sendToFriends) {
+        await queueFriendEmail(tx, {
+          organizationId,
+          prayerRequestId: id,
+          createdByPersonId: caller.personId,
+        });
+      }
     } else {
       // Waiting for review, so the people who can review it are told. Same
       // transaction as the insert for the same reason: a request nobody was
@@ -291,7 +305,11 @@ routes.post("/", async (c) => {
     action: postDirectly ? "prayerRequest.post" : "prayerRequest.create",
     entityType: "prayerRequest",
     entityId: created,
-    changes: { title: payload.title, images: payload.images.length },
+    changes: {
+      title: payload.title,
+      images: payload.images.length,
+      ...(sendToFriends ? { sendToFriends: true } : {}),
+    },
   });
 
   await pushToNotified(db, notified, postDirectly ? "posted" : "review");
@@ -354,6 +372,21 @@ routes.post("/:id/:decision{approve|reject}", requireRole("PRAYER_REQUEST_ADMIN"
         organizationId,
         actingPersonId: caller.personId,
       });
+      // The author asked for it to reach the Friends list too; it is posted
+      // now, so now is when it goes. Never while it was still pending.
+      if (request.send_to_friends) {
+        if (await hasSubscribedFriends(tx, organizationId)) {
+          await queueFriendEmail(tx, {
+            organizationId,
+            prayerRequestId: id,
+            createdByPersonId: request.author_person_id,
+          });
+        } else {
+          // The list emptied while it waited for review: say so on the card
+          // rather than claim it was shared with nobody.
+          await tx.query("update prayer_requests set send_to_friends = false where id = $1", [id]);
+        }
+      }
     }
   });
 

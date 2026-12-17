@@ -22,7 +22,9 @@ vi.mock("../src/lib/api", async () => {
 const meState = {
   personId: "person-me" as string | null,
   canApprove: false,
+  friendsListCount: 0,
 };
+const reloadMe = vi.fn(async () => undefined);
 
 vi.mock("../src/context/MeContext", () => ({
   useMe: () => ({
@@ -34,6 +36,8 @@ vi.mock("../src/context/MeContext", () => ({
     } as unknown as MeDto,
     canApprovePrayerRequests: meState.canApprove,
     organizationId: "org-1",
+    friendsListCount: meState.friendsListCount,
+    reload: reloadMe,
   }),
 }));
 
@@ -57,6 +61,7 @@ function request(overrides: Partial<PrayerRequestDto> = {}): PrayerRequestDto {
     canDelete: false,
     canReact: true,
     isMine: false,
+    sendToFriends: false,
     reactions: [],
     ...overrides,
   };
@@ -80,6 +85,14 @@ describe("PrayerRequests", () => {
     apiMock.mockReset();
     meState.personId = "person-me";
     meState.canApprove = false;
+    meState.friendsListCount = 0;
+  });
+
+  it("marks a request that was also sent to the Friends list", async () => {
+    stubFeed([request({ sendToFriends: true }), request({ id: "pr-2", title: "Quiet one" })]);
+    renderWithProviders(<PrayerRequests />);
+    expect(await screen.findByText("Shared with Friends list")).toBeInTheDocument();
+    expect(screen.getAllByText("Shared with Friends list")).toHaveLength(1);
   });
 
   it("lists the posted requests with author and relative time", async () => {
@@ -433,7 +446,54 @@ describe("PrayerRequests", () => {
       await waitFor(() =>
         expect(apiMock).toHaveBeenCalledWith("/prayer-requests", {
           method: "POST",
-          body: { title: "For my mother", body: "Surgery Thursday.", images: [] },
+          body: {
+            title: "For my mother",
+            body: "Surgery Thursday.",
+            images: [],
+            sendToFriends: false,
+          },
+        })
+      );
+    });
+
+    it("checks the Friends list again when the form opens", async () => {
+      stubFeed([]);
+      renderWithProviders(<PrayerRequests />);
+      reloadMe.mockClear();
+      await userEvent.click(await screen.findByRole("button", { name: "Ask for prayers" }));
+      expect(reloadMe).toHaveBeenCalledTimes(1);
+    });
+
+    it("offers no Friends list option while the list is empty", async () => {
+      stubFeed([]);
+      renderWithProviders(<PrayerRequests />);
+      await userEvent.click(await screen.findByRole("button", { name: "Ask for prayers" }));
+      expect(screen.queryByRole("checkbox", { name: /Friends list/ })).not.toBeInTheDocument();
+    });
+
+    it("emails the Friends list only when the author ticks it", async () => {
+      meState.friendsListCount = 12;
+      stubFeed([]);
+      renderWithProviders(<PrayerRequests />);
+      await userEvent.click(await screen.findByRole("button", { name: "Ask for prayers" }));
+
+      const box = screen.getByRole("checkbox", { name: /Also email this to the Friends list/ });
+      expect(box).not.toBeChecked();
+      expect(screen.getByText(/12 people outside the app/)).toBeInTheDocument();
+      expect(screen.getByText(/once it is posted/)).toBeInTheDocument();
+
+      await userEvent.click(box);
+      await userEvent.type(screen.getByLabelText("Title"), "For my mother");
+      await userEvent.type(
+        screen.getByLabelText(/What would you like prayed for/),
+        "Surgery Thursday."
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Send for review" }));
+
+      await waitFor(() =>
+        expect(apiMock).toHaveBeenCalledWith("/prayer-requests", {
+          method: "POST",
+          body: expect.objectContaining({ sendToFriends: true }),
         })
       );
     });
