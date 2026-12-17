@@ -370,7 +370,7 @@ Two more things to do once, or the map will be correct and empty:
 1. **Add `http://localhost:5173/*`** to the browser key's referrer restrictions in the Google
    console. Without it Maps refuses the script and the address field falls back to a plain
    input — which is the designed behaviour for a missing key, so nothing looks broken.
-2. **Switch Map View on** for the parish, from *Churches* as the super administrator. Until
+2. **Switch Map View on** for the parish, from *Church Settings* as the super administrator. Until
    then `GET /api/me` returns a null key however many are set, `/map` redirects home and the
    Directory offers no link.
 3. **Geocode the addresses that are already there.** A parish that had the map off was never
@@ -588,7 +588,7 @@ normal `git push`.
      server key missing no address ever gets a pin, and both look like a working deployment
      until somebody opens the page.
 
-   Then switch Map View on for a parish from *Churches*. **The daily job does the rest**, within
+   Then switch Map View on for a parish from *Church Settings*. **The daily job does the rest**, within
    a day: it refreshes coordinates before they age out of Google's thirty-day caching window and
    picks up any address that has never been geocoded -- a parish switched on after the fact, or
    somebody who saved their address while Google was unreachable. There is nothing to remember.
@@ -638,7 +638,7 @@ normal `git push`.
    npm run geocode:backfill -w api -- <orgId> # just one
    ```
 
-9. **Create the first parish** from *Churches*, then invite an administrator for it.
+9. **Create the first parish** from *Church Settings* (Add a church), then invite an administrator for it.
 
 ## CI/CD
 

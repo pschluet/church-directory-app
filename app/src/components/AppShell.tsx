@@ -27,7 +27,6 @@ interface NavItem {
   to: string;
   label: string;
   adminOnly?: boolean;
-  superAdminOnly?: boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -39,7 +38,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: "/me", label: "My Details" },
   { to: "/admin/users", label: "People & Accounts", adminOnly: true },
   { to: "/audit-log", label: "Audit Log", adminOnly: true },
-  { to: "/admin/organizations", label: "Churches", superAdminOnly: true },
+  { to: "/admin/church", label: "Church Settings", adminOnly: true },
 ];
 
 export function AppShell() {
@@ -132,9 +131,7 @@ export function AppShell() {
     return () => document.removeEventListener("pointerdown", handlePointerDown);
   }, [drawerOpen]);
 
-  const items = NAV_ITEMS.filter(
-    (item) => (!item.adminOnly || isAdmin) && (!item.superAdminOnly || isSuperAdmin)
-  );
+  const items = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
 
   const organizationName = me?.organization?.name ?? "Parish Directory";
 

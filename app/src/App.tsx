@@ -24,7 +24,7 @@ import { Help } from "./pages/Help";
 import { Settings } from "./pages/Settings";
 import { FamilyDetail } from "./pages/FamilyDetail";
 import { AdminUsers } from "./pages/AdminUsers";
-import { AdminOrganizations } from "./pages/AdminOrganizations";
+import { ChurchSettings } from "./pages/ChurchSettings";
 import { AuditLog } from "./pages/AuditLog";
 
 /*
@@ -156,14 +156,21 @@ export const router = createBrowserRouter([
           </RequireRole>
         ),
       },
+      /*
+        Every administrator: an admin sets the church address here, and a
+        super admin also switches churches, renames them and turns Map View on
+        or off. The API enforces which of those each role may do.
+      */
       {
-        path: "admin/organizations",
+        path: "admin/church",
         element: (
-          <RequireRole requires="superAdmin">
-            <AdminOrganizations />
+          <RequireRole requires="admin">
+            <ChurchSettings />
           </RequireRole>
         ),
       },
+      // The old super-admin "Churches" page, for links and bookmarks to it.
+      { path: "admin/organizations", element: <Navigate to="/admin/church" replace /> },
       // Unknown paths go home rather than showing a dead end.
       { path: "*", element: <Navigate to="/" replace /> },
     ],
