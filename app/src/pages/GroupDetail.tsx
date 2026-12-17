@@ -3169,9 +3169,9 @@ export function ChatComposer({
   /*
    * "Send to Friends list": also email this message to the church's addresses
    * outside the app. App administrators only, top-level messages only, and
-   * only while there is somebody on the list. While it is on, the message is
-   * words only -- no photos, files, events, polls or sign-ups -- because none
-   * of those survive being emailed to somebody who cannot open the app.
+   * only while there is somebody on the list. Photos and files go along (shown
+   * in the email, or linked); events, polls and sign-ups do not, because none
+   * of those work for somebody who cannot open the app.
    */
   const { isAdmin, friendsListCount, reload: reloadMe } = useMe();
   const canSendToFriends = isAdmin && !parentPostId && (friendsListCount ?? 0) > 0;
@@ -3309,9 +3309,9 @@ export function ChatComposer({
   }
 
   // Words, or a picture or file with no words. Not while one is still uploading.
-  // To the Friends list, words and nothing else.
+  // To the Friends list there must be words, so the email says something.
   const canSend = sendingToFriends
-    ? hasText && picker.attachments.length === 0
+    ? hasText && !picker.busy
     : hasText || (picker.attachments.length > 0 && !picker.busy);
 
   async function submit(): Promise<void> {
@@ -3355,8 +3355,8 @@ export function ChatComposer({
     signupOpen ||
     sendingToFriends;
 
-  // A message emailed to the Friends list stays words only, edited or not.
-  const wordsOnly = sendingToFriends || (editing != null && editing.friendsEmail != null);
+  // A message emailed to the Friends list cannot become an event, poll or sign-up.
+  const messageOnly = sendingToFriends || (editing != null && editing.friendsEmail != null);
 
   // An edit can add pictures and files, but a message cannot become an event or a poll.
   const plusMenu = (
@@ -3373,26 +3373,23 @@ export function ChatComposer({
       buttonClassName="tap-target inline-flex items-center justify-center rounded-full text-ink transition hover:text-primary"
       className="shrink-0"
     >
-      {!wordsOnly && (
-        <MenuItem
-          onSelect={() => {
-            if (!picker.busy && !attachmentsFull) picker.open();
-          }}
-        >
-          Photo or file
-        </MenuItem>
-      )}
-      {canStartEventOrPoll && !editing && !wordsOnly && (
+      <MenuItem
+        onSelect={() => {
+          if (!picker.busy && !attachmentsFull) picker.open();
+        }}
+      >
+        Photo or file
+      </MenuItem>
+      {canStartEventOrPoll && !editing && !messageOnly && (
         <MenuItem onSelect={() => setEventOpen(true)}>Event…</MenuItem>
       )}
-      {canStartEventOrPoll && !editing && !wordsOnly && (
+      {canStartEventOrPoll && !editing && !messageOnly && (
         <MenuItem onSelect={() => setPollOpen(true)}>Poll…</MenuItem>
       )}
-      {canStartEventOrPoll && !editing && !wordsOnly && (
+      {canStartEventOrPoll && !editing && !messageOnly && (
         <MenuItem onSelect={() => setSignupOpen(true)}>Sign-up…</MenuItem>
       )}
-      {/* Not once something is attached: a Friends list message cannot carry it. */}
-      {canSendToFriends && !editing && picker.attachments.length === 0 && (
+      {canSendToFriends && !editing && (
         <MenuItem onSelect={() => setToFriends((on) => !on)}>
           <span className="flex items-center gap-2">
             <EnvelopeIcon className="h-4 w-4 text-accent" />
@@ -3439,7 +3436,7 @@ export function ChatComposer({
             <span className="text-ink-muted">
               {" "}
               · {friendsListCount} {friendsListCount === 1 ? "person" : "people"} outside the app.
-              Words only: no photos, files, events, polls or sign-ups.
+              Photos and files are included; no events, polls or sign-ups.
             </span>
           </span>
           <button

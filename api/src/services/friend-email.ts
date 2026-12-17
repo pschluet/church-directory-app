@@ -105,6 +105,17 @@ interface DueSendRow {
   prayer_body: string | null;
   prayer_status: string | null;
   prayer_author: string | null;
+  /** The post's attachments or the request's images, in order. */
+  attachments: FriendAttachmentRow[] | null;
+}
+
+interface FriendAttachmentRow {
+  token: string;
+  kind: "IMAGE" | "FILE";
+  filename: string | null;
+  byte_size: number | null;
+  width: number | null;
+  height: number | null;
 }
 
 /** The message one send carries, the same for every address it goes to. */
@@ -116,10 +127,34 @@ export interface FriendMessage {
   content: EmailContent;
 }
 
-const NO_ATTACHMENTS = { images: 0, files: [] };
+/**
+ * The photos shown in the email and the files linked from it, each through its
+ * public link (see the friend-attachments route in routes/public.ts) -- this
+ * reader has no account to open /photos/* with.
+ */
+function publicAttachments(row: DueSendRow, siteUrl: string): EmailContent["attachments"] {
+  const url = (token: string) => `${siteUrl}/api/public/friend-attachments/${token}`;
+  const items = row.attachments ?? [];
+  return {
+    images: 0,
+    files: [],
+    public: {
+      images: items
+        .filter((a) => a.kind === "IMAGE")
+        .map((a) => ({ url: url(a.token), width: a.width, height: a.height })),
+      files: items
+        .filter((a) => a.kind === "FILE")
+        .map((a) => ({
+          name: a.filename ?? "File",
+          url: url(a.token),
+          byteSize: a.byte_size ?? 0,
+        })),
+    },
+  };
+}
 
 /** What a due send says, or null when it should no longer go out at all. */
-export function friendMessageOf(row: DueSendRow): FriendMessage | null {
+export function friendMessageOf(row: DueSendRow, siteUrl: string): FriendMessage | null {
   if (row.group_post_id) {
     if (row.post_deleted || !row.post_body) return null;
     const group = row.group_title ?? "A group";
@@ -134,7 +169,7 @@ export function friendMessageOf(row: DueSendRow): FriendMessage | null {
         bodyFormat: "rich",
         event: null,
         poll: null,
-        attachments: NO_ATTACHMENTS,
+        attachments: publicAttachments(row, siteUrl),
         truncated: false,
         groupLabels: groupLabelsOf(toGroupMentionDtos(row.post_group_mentions)),
       },
@@ -148,14 +183,12 @@ export function friendMessageOf(row: DueSendRow): FriendMessage | null {
       heading: title,
       context: row.prayer_author ? `From ${row.prayer_author}` : null,
       subject: `Prayer request: ${title}`,
-      // Photos are left out, not counted: there is no app for this reader to
-      // open them in.
       content: {
         body: row.prayer_body,
         bodyFormat: "plain",
         event: null,
         poll: null,
-        attachments: NO_ATTACHMENTS,
+        attachments: publicAttachments(row, siteUrl),
         truncated: false,
       },
     };
@@ -182,7 +215,21 @@ async function loadDueSends(q: Queryable, now: Date): Promise<DueSendRow[]> {
             pr.title as prayer_title,
             pr.body as prayer_body,
             pr.status as prayer_status,
-            nullif(btrim(concat_ws(' ', pra.first_name, pra.last_name)), '') as prayer_author
+            nullif(btrim(concat_ws(' ', pra.first_name, pra.last_name)), '') as prayer_author,
+            coalesce(
+              (select json_agg(json_build_object(
+                        'token', a.public_token, 'kind', a.kind, 'filename', a.filename,
+                        'byte_size', a.byte_size, 'width', a.width, 'height', a.height)
+                      order by a.position)
+                 from group_post_attachments a
+                where a.post_id = s.group_post_id),
+              (select json_agg(json_build_object(
+                        'token', i.public_token, 'kind', 'IMAGE', 'filename', null,
+                        'byte_size', null, 'width', i.width, 'height', i.height)
+                      order by i.position)
+                 from prayer_request_images i
+                where i.prayer_request_id = s.prayer_request_id)
+            ) as attachments
        from friend_email_sends s
        join organizations o on o.id = s.organization_id
        left join group_posts gp on gp.id = s.group_post_id
@@ -233,7 +280,7 @@ export async function sendPendingFriendEmails(
   for (const row of await loadDueSends(q, options.now)) {
     if (Date.now() >= options.deadline) break;
 
-    const message = friendMessageOf(row);
+    const message = friendMessageOf(row, options.siteUrl);
     const tooOld = options.now.getTime() - new Date(row.created_at).getTime() > MAX_AGE_MS;
     if (!message || tooOld) {
       await complete(q, row.id);

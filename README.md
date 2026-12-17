@@ -303,7 +303,10 @@ composer's + menu; someone asking for prayers can tick a box to include it. Each
 email per address, through the same scheduled sender, so a 150-address list mailed twice a week
 is about 1,300 emails a month, or 13 cents. The same reputation point applies, more so: these
 readers never signed up for the app, so every one carries a one-click unsubscribe too, and an
-address that used it stays off the list even if an admin pastes it in again.
+address that used it stays off the list even if an admin pastes it in again. Photos are shown in
+the email and files linked, through `/api/public/friend-attachments/<token>`: an unguessable
+link that redirects to a ten-minute S3 URL, and only while the message (or approved prayer
+request) still stands. S3 GETs and transfer for these are pennies at parish scale.
 
 **Google Maps is $0/month at parish scale**, and not marginally. Every SKU used here gets
 10,000 free calls per month and the allowances do not pool: Dynamic Maps, Geocoding and Place

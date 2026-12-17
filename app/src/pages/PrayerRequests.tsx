@@ -825,7 +825,7 @@ function ComposeModal({
                   ? "1 person outside the app"
                   : `${friendsListCount} people outside the app`}{" "}
                 on the church&apos;s Friends email list will get it by email
-                {postsDirectly ? "" : " once it is posted"}. Photos are not included.
+                {postsDirectly ? "" : " once it is posted"}, photos included.
               </span>
             </span>
           </label>

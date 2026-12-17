@@ -5,6 +5,7 @@ import { createOrganization, createUser, type CreatedUser } from "./helpers/fixt
 import { FRIEND_EMAIL_GRACE_MS, sendPendingFriendEmails } from "../src/services/friend-email";
 import { renderFriendEmail, type sendFriendEmail } from "../src/email";
 import { normalizeFriendEmail, splitFriendEmails } from "../src/types";
+import { createApp } from "../src/api";
 
 /**
  * The Friends email list: keeping it, choosing what goes to it, and sending.
@@ -69,6 +70,61 @@ describe("the friend email", () => {
   });
 });
 
+describe("photos and files in the friend email", () => {
+  const render = () =>
+    renderFriendEmail({
+      organizationName: "All Saints",
+      label: "Message",
+      heading: "Parish News",
+      context: null,
+      subject: "Parish News",
+      content: {
+        body: "See attached",
+        bodyFormat: "rich",
+        event: null,
+        poll: null,
+        attachments: {
+          images: 0,
+          files: [],
+          public: {
+            images: [
+              { url: `${SITE}/api/public/friend-attachments/img`, width: 1600, height: 1200 },
+            ],
+            files: [
+              {
+                name: "Bulletin <May>.pdf",
+                url: `${SITE}/api/public/friend-attachments/f`,
+                byteSize: 250_000,
+              },
+            ],
+          },
+        },
+        truncated: false,
+      },
+      unsubscribeUrl: `${SITE}/unsubscribe?friend=t`,
+      oneClickUnsubscribeUrl: `${SITE}/api/public/friend-unsubscribe?token=t`,
+    });
+
+  it("shows each photo in the email, scaled to fit", () => {
+    const { html } = render();
+    expect(html).toContain(
+      `<img src="${SITE}/api/public/friend-attachments/img" width="536" height="402"`
+    );
+    expect(html).not.toContain("open the app");
+  });
+
+  it("links each file by name and size", () => {
+    const { html, text } = render();
+    expect(html).toContain(`href="${SITE}/api/public/friend-attachments/f"`);
+    expect(html).toContain("Bulletin &lt;May&gt;.pdf");
+    expect(html).toContain("(244 KB)");
+    expect(text).toContain(`[Photo: ${SITE}/api/public/friend-attachments/img]`);
+    expect(text).toContain(
+      `[File: Bulletin <May>.pdf (244 KB) ${SITE}/api/public/friend-attachments/f]`
+    );
+  });
+});
+
 describe.skipIf(!hasDb)("Friends email list", () => {
   const db = () => testDb();
   const as = (u: CreatedUser) => client(db(), { sub: u.cognitoSub, email: u.email });
@@ -117,6 +173,9 @@ describe.skipIf(!hasDb)("Friends email list", () => {
   });
 
   afterAll(closeDatabase);
+
+  /** An anonymous GET, with the redirect left for the caller to read. */
+  const fetchPublic = (path: string) => createApp(db()).request(path, { method: "GET" }, {});
 
   const LIST = "/api/organizations/current/friend-emails";
   const add = (u: CreatedUser, emails: string[], path = LIST) =>
@@ -357,20 +416,94 @@ describe.skipIf(!hasDb)("Friends email list", () => {
       });
       expect(poll.status).toBe(400);
 
-      const withFile = await post(admin, {
-        body: "See attached",
-        attachments: [
-          {
-            kind: "FILE",
-            photoKey: `groups/${org}/${admin.personId}/x/`,
-            filename: "a.pdf",
-            contentType: "application/pdf",
-            byteSize: 10,
-          },
-        ],
+      const wordless = await post(admin, {
+        attachments: [image("01")],
         sendToFriends: true,
       });
-      expect(withFile.status).toBe(400);
+      expect(wordless.status).toBe(400);
+    });
+
+    const image = (suffix: string) => ({
+      kind: "IMAGE",
+      photoKey: `photos/${org}/group-post/${admin.personId}/01TESTULID00000000000000${suffix}/`,
+      filename: "fish.jpg",
+      contentType: "image/webp",
+      byteSize: 1000,
+      width: 800,
+      height: 600,
+    });
+    const file = (suffix: string) => ({
+      kind: "FILE",
+      photoKey: `photos/${org}/group-post/${admin.personId}/01TESTULID00000000000000${suffix}/`,
+      filename: "Bulletin.pdf",
+      contentType: "application/pdf",
+      byteSize: 2048,
+    });
+
+    async function tokensOf(postId: string): Promise<string[]> {
+      const { rows } = await db().query<{ public_token: string }>(
+        "select public_token from group_post_attachments where post_id = $1 order by position",
+        [postId]
+      );
+      return rows.map((r) => r.public_token);
+    }
+
+    it("shows its photos and links its files, through public links", async () => {
+      const res = await post(admin, {
+        body: "This week",
+        attachments: [image("01"), file("02")],
+        sendToFriends: true,
+      });
+      expect(res.status).toBe(201);
+      const [imageToken, fileToken] = await tokensOf(res.body.id);
+
+      const { sent } = await runSender();
+      expect(sent[0]!.params.content.attachments.public).toEqual({
+        images: [
+          { url: `${SITE}/api/public/friend-attachments/${imageToken}`, width: 800, height: 600 },
+        ],
+        files: [
+          {
+            name: "Bulletin.pdf",
+            url: `${SITE}/api/public/friend-attachments/${fileToken}`,
+            byteSize: 2048,
+          },
+        ],
+      });
+
+      // Open to anybody: the photo's full rendition, the file itself.
+      const img = await fetchPublic(`/api/public/friend-attachments/${imageToken}`);
+      expect(img.status).toBe(302);
+      expect(img.headers.get("location")).toBe(`/${image("01").photoKey}full`);
+      const doc = await fetchPublic(`/api/public/friend-attachments/${fileToken}`);
+      expect(doc.status).toBe(302);
+      expect(doc.headers.get("location")).toBe(`/${file("02").photoKey}file`);
+
+      // Until the message is deleted.
+      await as(admin).call("DELETE", `/api/groups/${groupId}/posts/${res.body.id}`);
+      expect((await fetchPublic(`/api/public/friend-attachments/${imageToken}`)).status).toBe(404);
+      expect((await fetchPublic(`/api/public/friend-attachments/${fileToken}`)).status).toBe(404);
+    });
+
+    it("may have photos and files added while it waits to send", async () => {
+      const res = await post(admin, { body: "This week", sendToFriends: true });
+      const patched = await as(admin).call("PATCH", `/api/groups/${groupId}/posts/${res.body.id}`, {
+        addAttachments: [file("03")],
+      });
+      expect(patched.status).toBe(200);
+      const { sent } = await runSender();
+      expect(sent[0]!.params.content.attachments.public?.files).toHaveLength(1);
+    });
+
+    it("keeps the attachments of other messages private", async () => {
+      const res = await post(admin, { body: "Members only", attachments: [image("04")] });
+      const [token] = await tokensOf(res.body.id);
+      expect((await fetchPublic(`/api/public/friend-attachments/${token}`)).status).toBe(404);
+      expect(
+        (await fetchPublic("/api/public/friend-attachments/00000000-0000-4000-8000-000000000000"))
+          .status
+      ).toBe(404);
+      expect((await fetchPublic("/api/public/friend-attachments/not-a-token")).status).toBe(404);
     });
 
     it("is refused when the list is empty", async () => {
@@ -415,8 +548,38 @@ describe.skipIf(!hasDb)("Friends email list", () => {
       });
       expect(sent[0]!.params.content).toMatchObject({
         body: "Surgery Thursday.",
-        attachments: { images: 0, files: [] },
+        attachments: { public: { images: [], files: [] } },
       });
+    });
+
+    it("shows the request's photos once it is approved", async () => {
+      const photoKey = `photos/${org}/prayer-request/${member.personId}/01ABC/`;
+      const { body } = await as(member).call("POST", "/api/prayer-requests", {
+        title: "For my mother",
+        body: "Surgery Thursday.",
+        images: [{ photoKey, width: 800, height: 600 }],
+        sendToFriends: true,
+      });
+      const {
+        rows: [{ public_token: token }],
+      } = await db().query<{ public_token: string }>(
+        "select public_token from prayer_request_images where prayer_request_id = $1",
+        [body.id]
+      );
+      const link = `/api/public/friend-attachments/${token}`;
+
+      // Not while it waits for a reviewer.
+      expect((await fetchPublic(link)).status).toBe(404);
+
+      await as(reviewer).call("POST", `/api/prayer-requests/${body.id}/approve`);
+      const { sent } = await runSender(0);
+      expect(sent[0]!.params.content.attachments.public).toEqual({
+        images: [{ url: `${SITE}${link}`, width: 800, height: 600 }],
+        files: [],
+      });
+      const res = await fetchPublic(link);
+      expect(res.status).toBe(302);
+      expect(res.headers.get("location")).toBe(`/${photoKey}full`);
     });
 
     it("is never sent when declined", async () => {

@@ -712,9 +712,11 @@ describe("GroupDetail", () => {
       const status = await screen.findByText("Also emailing the Friends list");
       expect(status.closest("[role=status]")).toHaveTextContent("3 people outside the app");
 
-      // While it is on, nothing else can be added.
+      expect(status.closest("[role=status]")).toHaveTextContent("Photos and files are included");
+
+      // While it is on, photos and files still can be added, but nothing else.
       await openPlus();
-      expect(screen.queryByRole("menuitem", { name: "Photo or file" })).toBeNull();
+      expect(screen.getByRole("menuitem", { name: "Photo or file" })).toBeInTheDocument();
       expect(screen.queryByRole("menuitem", { name: "Event…" })).toBeNull();
       expect(screen.queryByRole("menuitem", { name: "Poll…" })).toBeNull();
       expect(screen.queryByRole("menuitem", { name: "Sign-up…" })).toBeNull();

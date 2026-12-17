@@ -1,4 +1,9 @@
-import { DeleteObjectsCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import {
+  DeleteObjectsCommand,
+  GetObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { ulid } from "ulid";
 import {
@@ -326,4 +331,45 @@ export async function deletePhoto(key: string | null): Promise<void> {
   } catch (err) {
     console.error("Failed to delete replaced photo", key, err);
   }
+}
+
+/** How long the S3 link behind a Friends list email's public link lasts. */
+const DOWNLOAD_URL_TTL_SECONDS = 600;
+
+/**
+ * A short-lived URL for one stored object, for a reader with no session (see
+ * the friend-attachments route in routes/public.ts). Presigned against S3
+ * itself rather than CloudFront, so it needs neither the signed cookies nor a
+ * network call; the reader fetches straight from S3.
+ *
+ * A file is served as a download under its real name -- the key is an
+ * extensionless ULID -- and an image inline. Locally it is the same path the
+ * dev server already serves.
+ */
+export async function presignDownload(
+  key: string,
+  options: { contentType?: string; filename?: string }
+): Promise<string> {
+  if (STORAGE === "local") return `/${key}`;
+  return getSignedUrl(
+    s3(),
+    new GetObjectCommand({
+      Bucket: BUCKET,
+      Key: key,
+      ...(options.contentType ? { ResponseContentType: options.contentType } : {}),
+      ...(options.filename
+        ? { ResponseContentDisposition: contentDisposition(options.filename) }
+        : {}),
+    }),
+    { expiresIn: DOWNLOAD_URL_TTL_SECONDS }
+  );
+}
+
+/** `attachment` with an ASCII fallback and the exact name per RFC 6266. */
+export function contentDisposition(filename: string): string {
+  const ascii = filename.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename).replace(
+    /['()*]/g,
+    (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`
+  )}`;
 }

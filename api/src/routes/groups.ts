@@ -1404,12 +1404,6 @@ routes.patch("/:id/posts/:postId", async (c) => {
   const removeIds = payload.removeAttachmentIds ?? [];
   const addAttachments = payload.addAttachments ?? [];
   const changesAttachments = removeIds.length > 0 || addAttachments.length > 0;
-  // Its email carries words only, so it stays words only.
-  if (row.friends_email && addAttachments.length > 0) {
-    throw new HTTPException(400, {
-      message: "A message sent to the Friends list cannot have photos or files",
-    });
-  }
   let removedAttachments: { photo_key: string; kind: "IMAGE" | "FILE" }[] = [];
 
   if (row.kind === "MESSAGE") {

@@ -1369,7 +1369,8 @@ export const groupPostCreateSchema = z
     /**
      * Also email it to the parish's Friends email list. App administrators
      * only (checked by the route), and only for a plain top-level message with
-     * words and nothing attached -- see V42__friends_email_list.sql.
+     * words. Photos are shown in the email and files linked, through public
+     * links -- see V42__friends_email_list.sql and V43.
      */
     sendToFriends: z.boolean().default(false),
   })
@@ -1380,11 +1381,9 @@ export const groupPostCreateSchema = z
           ? "Only a message can be sent to the Friends list, not an event, poll or sign-up"
           : value.parentPostId
             ? "A reply cannot be sent to the Friends list"
-            : value.attachments.length > 0
-              ? "A message sent to the Friends list cannot have photos or files"
-              : !value.body
-                ? "Say something to send to the Friends list"
-                : null;
+            : !value.body
+              ? "Say something to send to the Friends list"
+              : null;
       if (reason) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["sendToFriends"], message: reason });
       }

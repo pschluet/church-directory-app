@@ -43,6 +43,62 @@ export interface EmailAttachments {
   images: number;
   /** File names, in order. Shown, never linked. */
   files: string[];
+  /**
+   * Public links, for a reader with no account (the Friends list). When set,
+   * the photos are shown in the email and the files are linked, rather than
+   * pointing at an app this reader cannot open. `images` and `files` are then
+   * ignored.
+   */
+  public?: {
+    images: EmailPublicImage[];
+    files: EmailPublicFile[];
+  };
+}
+
+export interface EmailPublicImage {
+  url: string;
+  width: number | null;
+  height: number | null;
+}
+
+export interface EmailPublicFile {
+  name: string;
+  url: string;
+  byteSize: number;
+}
+
+/** The widest a photo is drawn: the email's 600px column less its padding. */
+const EMAIL_IMAGE_MAX_WIDTH = 536;
+
+function fileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function publicAttachmentsHtml(pub: NonNullable<EmailAttachments["public"]>): string[] {
+  const parts: string[] = [];
+  for (const image of pub.images) {
+    const width =
+      image.width && image.height
+        ? Math.min(image.width, EMAIL_IMAGE_MAX_WIDTH)
+        : EMAIL_IMAGE_MAX_WIDTH;
+    const height =
+      image.width && image.height ? Math.round((image.height * width) / image.width) : null;
+    parts.push(
+      `<p style="margin:12px 0 0;"><a href="${escapeHtml(image.url)}"><img src="${escapeHtml(image.url)}" width="${width}"${height ? ` height="${height}"` : ""} alt="Photo" style="display:block;max-width:100%;height:auto;border:0;border-radius:8px;"></a></p>`
+    );
+  }
+  if (pub.files.length > 0) {
+    const rows = pub.files.map(
+      (f) =>
+        `<p style="margin:0;">&#128206;&nbsp; ${link(f.url, escapeHtml(f.name))} <span style="color:${MUTED};">(${fileSize(f.byteSize)})</span></p>`
+    );
+    parts.push(
+      `<div style="margin:12px 0 0;padding:10px 12px;border:1px dashed ${LINE};border-radius:8px;font-size:14px;line-height:1.6;color:${INK};">${rows.join("")}</div>`
+    );
+  }
+  return parts;
 }
 
 export interface EmailContent {
@@ -274,7 +330,9 @@ export function contentHtml(content: EmailContent): string {
   }
 
   const { images, files } = content.attachments;
-  if (images > 0 || files.length > 0) {
+  if (content.attachments.public) {
+    parts.push(...publicAttachmentsHtml(content.attachments.public));
+  } else if (images > 0 || files.length > 0) {
     const rows: string[] = [];
     if (images > 0) {
       rows.push(
@@ -314,6 +372,14 @@ export function contentText(content: EmailContent): string[] {
   if (content.body) lines.push("", bodyText(content.body, content.bodyFormat, labelsOf(content)));
   if (content.truncated) lines.push("… Read the rest in the app.");
   const { images, files } = content.attachments;
+  const pub = content.attachments.public;
+  if (pub) {
+    if (pub.images.length > 0) lines.push("");
+    for (const image of pub.images) lines.push(`[Photo: ${image.url}]`);
+    if (pub.files.length > 0) lines.push("");
+    for (const f of pub.files) lines.push(`[File: ${f.name} (${fileSize(f.byteSize)}) ${f.url}]`);
+    return lines;
+  }
   if (images > 0) lines.push("", `[${pluralPhotos(images)} -- open the app to see them]`);
   if (files.length > 0) {
     if (images === 0) lines.push("");
