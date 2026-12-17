@@ -297,6 +297,14 @@ notification email carries a one-click unsubscribe for that reason. If volume gr
 SES configuration set that publishes bounces and complaints to an SNS topic, the way the
 database storage alarm emails the super admin.
 
+**Friends list emails cost the same per message.** An administrator keeps a Friends email list
+on *Church Settings* -- people outside the app -- and can send a group message to it from the
+composer's + menu; someone asking for prayers can tick a box to include it. Each goes out as one
+email per address, through the same scheduled sender, so a 150-address list mailed twice a week
+is about 1,300 emails a month, or 13 cents. The same reputation point applies, more so: these
+readers never signed up for the app, so every one carries a one-click unsubscribe too, and an
+address that used it stays off the list even if an admin pastes it in again.
+
 **Google Maps is $0/month at parish scale**, and not marginally. Every SKU used here gets
 10,000 free calls per month and the allowances do not pool: Dynamic Maps, Geocoding and Place
 Details Essentials are 10,000 each, and session-scoped Autocomplete is free without limit. A
@@ -394,8 +402,9 @@ service worker) and, on iOS, an app added to the home screen.
 
 Notification emails are sent by a scheduled function, which does not run locally. To see
 what would be sent, switch email on in Settings, have another account post something, and run
-`npm run emails:send -w api -- --now` (the flag skips the two-minute batch window). The
-emails are printed rather than sent: the script defaults `EMAIL_MODE=local`.
+`npm run emails:send -w api -- --now` (the flag skips the two-minute batch window, and the
+two-minute grace period before a Friends list message goes out). The emails are printed rather
+than sent: the script defaults `EMAIL_MODE=local`.
 
 `DEV_AUTH_EMAIL` makes every request act as that person. The seed prints two addresses to
 try: `paul@example.com` (an administrator) and the super administrator.

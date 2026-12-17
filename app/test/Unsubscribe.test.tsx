@@ -49,6 +49,25 @@ describe("Unsubscribe", () => {
     expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
   });
 
+  it("takes somebody off a church's Friends email list, with no Settings to send them to", async () => {
+    renderWithProviders(<Unsubscribe />, { initialEntries: [`/unsubscribe?friend=${TOKEN}`] });
+    expect(await screen.findByRole("heading", { name: "Stop these emails?" })).toBeInTheDocument();
+    expect(apiMock).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Unsubscribe" }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith("/public/friend-unsubscribe", {
+        method: "POST",
+        query: { token: TOKEN },
+        withOrg: false,
+      })
+    );
+    expect(
+      await screen.findByRole("heading", { name: "You are unsubscribed" })
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
+  });
+
   it("explains a link with no token", async () => {
     renderWithProviders(<Unsubscribe />, { initialEntries: ["/unsubscribe"] });
     expect(

@@ -1,0 +1,441 @@
+import { afterAll, beforeEach, describe, expect, inject, it } from "vitest";
+import { closeDatabase, resetTables, testDb } from "./helpers/testDb";
+import { client } from "./helpers/request";
+import { createOrganization, createUser, type CreatedUser } from "./helpers/fixtures";
+import { FRIEND_EMAIL_GRACE_MS, sendPendingFriendEmails } from "../src/services/friend-email";
+import { renderFriendEmail, type sendFriendEmail } from "../src/email";
+import { normalizeFriendEmail, splitFriendEmails } from "../src/types";
+
+/**
+ * The Friends email list: keeping it, choosing what goes to it, and sending.
+ * See V42__friends_email_list.sql.
+ */
+
+const hasDb = inject("hasDatabase");
+const SITE = "https://directory.test";
+
+describe("parsing pasted addresses", () => {
+  it("splits on commas, semicolons, new lines and spaces between bare addresses", () => {
+    expect(splitFriendEmails("a@x.org, b@x.org;c@x.org\nd@x.org e@x.org")).toEqual([
+      "a@x.org",
+      "b@x.org",
+      "c@x.org",
+      "d@x.org",
+      "e@x.org",
+    ]);
+  });
+
+  it("keeps a named address whole", () => {
+    expect(splitFriendEmails("Ann Smith <ann@x.org>, bob@x.org")).toEqual([
+      "Ann Smith <ann@x.org>",
+      "bob@x.org",
+    ]);
+  });
+
+  it("normalises to a lower-case bare address, or null", () => {
+    expect(normalizeFriendEmail("  Ann Smith <Ann@X.org> ")).toBe("ann@x.org");
+    expect(normalizeFriendEmail("mailto:bob@x.org")).toBe("bob@x.org");
+    expect(normalizeFriendEmail("not an address")).toBeNull();
+  });
+});
+
+describe("the friend email", () => {
+  it("has no button into the app, says why it came, and can be unsubscribed from", () => {
+    const email = renderFriendEmail({
+      organizationName: "All Saints",
+      label: "Message",
+      heading: "Parish News",
+      context: "From Ada Admin",
+      subject: "Parish News: a message from Ada Admin",
+      content: {
+        body: "Fish fry **Friday**",
+        bodyFormat: "rich",
+        event: null,
+        poll: null,
+        attachments: { images: 0, files: [] },
+        truncated: false,
+      },
+      unsubscribeUrl: `${SITE}/unsubscribe?friend=t`,
+      oneClickUnsubscribeUrl: `${SITE}/api/public/friend-unsubscribe?token=t`,
+    });
+    expect(email.html).toContain("<strong>Friday</strong>");
+    expect(email.html).toContain("added you to its Friends email list");
+    expect(email.html).not.toContain("Open the");
+    expect(email.text).toContain(`Stop these emails: ${SITE}/unsubscribe?friend=t`);
+    expect(email.headers).toContainEqual({
+      name: "List-Unsubscribe",
+      value: `<${SITE}/api/public/friend-unsubscribe?token=t>`,
+    });
+  });
+});
+
+describe.skipIf(!hasDb)("Friends email list", () => {
+  const db = () => testDb();
+  const as = (u: CreatedUser) => client(db(), { sub: u.cognitoSub, email: u.email });
+  const anonymous = () => client(db(), null);
+
+  let org: string;
+  let otherOrg: string;
+  let admin: CreatedUser;
+  let superAdmin: CreatedUser;
+  let member: CreatedUser;
+  let reviewer: CreatedUser;
+  let otherAdmin: CreatedUser;
+
+  beforeEach(async () => {
+    await resetTables();
+    org = await createOrganization(db(), "All Saints", "all-saints");
+    otherOrg = await createOrganization(db(), "St Mary", "st-mary");
+    admin = await createUser(db(), {
+      organizationId: org,
+      role: "ADMIN",
+      email: "admin@a.test",
+      firstName: "Ada",
+      lastName: "Admin",
+    });
+    superAdmin = await createUser(db(), {
+      organizationId: otherOrg,
+      role: "SUPER_ADMIN",
+      email: "super@a.test",
+    });
+    member = await createUser(db(), {
+      organizationId: org,
+      email: "member@a.test",
+      firstName: "Mary",
+      lastName: "Smith",
+    });
+    reviewer = await createUser(db(), {
+      organizationId: org,
+      role: "PRAYER_REQUEST_ADMIN",
+      email: "reviewer@a.test",
+    });
+    otherAdmin = await createUser(db(), {
+      organizationId: otherOrg,
+      role: "ADMIN",
+      email: "other-admin@a.test",
+    });
+  });
+
+  afterAll(closeDatabase);
+
+  const LIST = "/api/organizations/current/friend-emails";
+  const add = (u: CreatedUser, emails: string[], path = LIST) =>
+    as(u).call("POST", path, { emails });
+
+  /** Sends whatever is due as of `ahead` ms from now, recording each email. */
+  async function runSender(ahead = FRIEND_EMAIL_GRACE_MS + 1000) {
+    const sent: { to: string; params: Parameters<typeof sendFriendEmail>[1] }[] = [];
+    const result = await sendPendingFriendEmails(db(), {
+      now: new Date(Date.now() + ahead),
+      siteUrl: SITE,
+      deadline: Date.now() + 30_000,
+      send: async (to, params) => {
+        sent.push({ to, params });
+      },
+      sleep: async () => {},
+    });
+    return { result, sent };
+  }
+
+  async function createGroup(): Promise<string> {
+    const res = await as(admin).call("POST", "/api/groups", {
+      title: "Parish News",
+      visibility: "PUBLIC",
+    });
+    expect(res.status).toBe(201);
+    await as(member).call("POST", `/api/groups/${res.body.id}/members`, {
+      personIds: [member.personId],
+    });
+    return res.body.id as string;
+  }
+
+  describe("keeping the list", () => {
+    it("adds one at a time or in bulk, and reports every entry", async () => {
+      const first = await add(admin, ["ann@x.org"]);
+      expect(first.status).toBe(200);
+      expect(first.body).toEqual({
+        added: ["ann@x.org"],
+        alreadyOnList: [],
+        unsubscribed: [],
+        invalid: [],
+      });
+
+      const bulk = await add(admin, ["ANN@x.org", "Bob Jones <bob@x.org>", "nope", "bob@x.org"]);
+      expect(bulk.body).toEqual({
+        added: ["bob@x.org"],
+        alreadyOnList: ["ann@x.org"],
+        unsubscribed: [],
+        invalid: ["nope"],
+      });
+
+      const list = await as(admin).call("GET", LIST);
+      expect(list.body.friendEmails.map((f: { email: string }) => f.email)).toEqual([
+        "ann@x.org",
+        "bob@x.org",
+      ]);
+    });
+
+    it("is audited", async () => {
+      await add(admin, ["ann@x.org"]);
+      const { rows } = await db().query<{ action: string }>(
+        "select action from audit_log where action like 'organization.%FriendEmail%'"
+      );
+      expect(rows.map((r) => r.action)).toEqual(["organization.addFriendEmails"]);
+    });
+
+    it("removes an address", async () => {
+      await add(admin, ["ann@x.org"]);
+      const list = await as(admin).call("GET", LIST);
+      const id = list.body.friendEmails[0].id;
+      expect((await as(admin).call("DELETE", `${LIST}/${id}`)).status).toBe(204);
+      expect((await as(admin).call("GET", LIST)).body.friendEmails).toEqual([]);
+    });
+
+    it("is each parish's own", async () => {
+      await add(admin, ["ann@x.org"]);
+      const theirs = await as(otherAdmin).call("GET", LIST);
+      expect(theirs.body.friendEmails).toEqual([]);
+      const id = (await as(admin).call("GET", LIST)).body.friendEmails[0].id;
+      expect((await as(otherAdmin).call("DELETE", `${LIST}/${id}`)).status).toBe(404);
+    });
+
+    it("is kept by a super admin for the church they choose", async () => {
+      const res = await add(superAdmin, ["ann@x.org"], `${LIST}?orgId=${org}`);
+      expect(res.body.added).toEqual(["ann@x.org"]);
+      expect((await as(admin).call("GET", LIST)).body.friendEmails).toHaveLength(1);
+    });
+
+    it("is closed to members", async () => {
+      expect((await as(member).call("GET", LIST)).status).toBe(403);
+      expect((await add(member, ["ann@x.org"])).status).toBe(403);
+    });
+
+    it("counts subscribed addresses on /me", async () => {
+      await add(admin, ["ann@x.org", "bob@x.org"]);
+      expect((await as(member).call("GET", "/api/me")).body.friendsListCount).toBe(2);
+    });
+  });
+
+  describe("unsubscribing", () => {
+    async function tokenOf(email: string): Promise<string> {
+      const { rows } = await db().query<{ token: string }>(
+        "select unsubscribe_token as token from friend_emails where email = $1",
+        [email]
+      );
+      return rows[0]!.token;
+    }
+
+    it("stops the emails, and is not undone by adding the address again", async () => {
+      await add(admin, ["ann@x.org"]);
+      const res = await anonymous().call(
+        "POST",
+        `/api/public/friend-unsubscribe?token=${await tokenOf("ann@x.org")}`
+      );
+      expect(res.status).toBe(204);
+
+      const again = await add(admin, ["ann@x.org"]);
+      expect(again.body.unsubscribed).toEqual(["ann@x.org"]);
+      const list = await as(admin).call("GET", LIST);
+      expect(list.body.friendEmails[0].unsubscribedAt).not.toBeNull();
+      expect((await as(member).call("GET", "/api/me")).body.friendsListCount).toBe(0);
+
+      // Nor by removing it first: the record of their opt-out stays.
+      const removed = await as(admin).call("DELETE", `${LIST}/${list.body.friendEmails[0].id}`);
+      expect(removed.status).toBe(409);
+    });
+
+    it("answers 204 to a token it does not know", async () => {
+      const res = await anonymous().call(
+        "POST",
+        "/api/public/friend-unsubscribe?token=00000000-0000-4000-8000-000000000000"
+      );
+      expect(res.status).toBe(204);
+    });
+  });
+
+  describe("group messages", () => {
+    let groupId: string;
+    beforeEach(async () => {
+      groupId = await createGroup();
+      await add(admin, ["ann@x.org", "bob@x.org"]);
+    });
+
+    const post = (u: CreatedUser, body: Record<string, unknown>) =>
+      as(u).call("POST", `/api/groups/${groupId}/posts`, body);
+
+    it("sends an admin's message to the list after the grace period", async () => {
+      const res = await post(admin, { body: "Fish fry Friday", sendToFriends: true });
+      expect(res.status).toBe(201);
+      expect(res.body.friendsEmail).toEqual({ status: "PENDING", recipients: 0 });
+
+      // Not yet: still inside the grace period.
+      expect((await runSender(0)).sent).toEqual([]);
+
+      const { sent, result } = await runSender();
+      expect(result).toMatchObject({ sent: 2, failed: 0 });
+      expect(sent.map((s) => s.to)).toEqual(["ann@x.org", "bob@x.org"]);
+      expect(sent[0]!.params).toMatchObject({
+        organizationName: "All Saints",
+        heading: "Parish News",
+        context: "From Ada Admin",
+        subject: "Parish News: a message from Ada Admin",
+      });
+      expect(sent[0]!.params.content.body).toBe("Fish fry Friday");
+      expect(sent[0]!.params.unsubscribeUrl).toMatch(/\/unsubscribe\?friend=/);
+
+      const feed = await as(member).call("GET", `/api/groups/${groupId}/posts`);
+      const shown = feed.body.posts.find((p: { id: string }) => p.id === res.body.id);
+      expect(shown.friendsEmail).toEqual({ status: "SENT", recipients: 2 });
+
+      // And never twice.
+      expect((await runSender()).sent).toEqual([]);
+    });
+
+    it("leaves an ordinary message alone", async () => {
+      const res = await post(admin, { body: "Members only" });
+      expect(res.body.friendsEmail).toBeNull();
+      expect((await runSender()).sent).toEqual([]);
+    });
+
+    it("sends the message as edited, and not at all once deleted", async () => {
+      const edited = await post(admin, { body: "Fish fry Fridya", sendToFriends: true });
+      await as(admin).call("PATCH", `/api/groups/${groupId}/posts/${edited.body.id}`, {
+        body: "Fish fry Friday",
+      });
+      const deleted = await post(admin, { body: "Oops", sendToFriends: true });
+      await as(admin).call("DELETE", `/api/groups/${groupId}/posts/${deleted.body.id}`);
+
+      const { sent, result } = await runSender();
+      expect(sent.map((s) => s.params.content.body)).toEqual([
+        "Fish fry Friday",
+        "Fish fry Friday",
+      ]);
+      expect(result.abandoned).toBe(1);
+    });
+
+    it("skips an address that unsubscribed before its turn", async () => {
+      await post(admin, { body: "Fish fry Friday", sendToFriends: true });
+      await db().query(
+        "update friend_emails set unsubscribed_at = now() where email = 'bob@x.org'"
+      );
+      expect((await runSender()).sent.map((s) => s.to)).toEqual(["ann@x.org"]);
+    });
+
+    it("picks up where a failed run left off", async () => {
+      await post(admin, { body: "Fish fry Friday", sendToFriends: true });
+      const first = await sendPendingFriendEmails(db(), {
+        now: new Date(Date.now() + FRIEND_EMAIL_GRACE_MS + 1000),
+        siteUrl: SITE,
+        deadline: Date.now() + 30_000,
+        send: async (to) => {
+          if (to === "bob@x.org") throw new Error("SES said no");
+        },
+        sleep: async () => {},
+      });
+      expect(first).toMatchObject({ sent: 1, failed: 1 });
+      expect((await runSender()).sent.map((s) => s.to)).toEqual(["bob@x.org"]);
+    });
+
+    it("is for parish administrators only", async () => {
+      const res = await post(member, { body: "Hi all", sendToFriends: true });
+      expect(res.status).toBe(403);
+    });
+
+    it("is refused for anything but a plain top-level message", async () => {
+      const parent = await post(admin, { body: "Hello" });
+      const reply = await post(admin, {
+        body: "Reply",
+        parentPostId: parent.body.id,
+        sendToFriends: true,
+      });
+      expect(reply.status).toBe(400);
+
+      const poll = await post(admin, {
+        kind: "POLL",
+        poll: { question: "Fish?", options: ["Yes", "No"], allowsMultiple: false },
+        sendToFriends: true,
+      });
+      expect(poll.status).toBe(400);
+
+      const withFile = await post(admin, {
+        body: "See attached",
+        attachments: [
+          {
+            kind: "FILE",
+            photoKey: `groups/${org}/${admin.personId}/x/`,
+            filename: "a.pdf",
+            contentType: "application/pdf",
+            byteSize: 10,
+          },
+        ],
+        sendToFriends: true,
+      });
+      expect(withFile.status).toBe(400);
+    });
+
+    it("is refused when the list is empty", async () => {
+      await db().query("update friend_emails set unsubscribed_at = now()");
+      const res = await post(admin, { body: "Anyone?", sendToFriends: true });
+      expect(res.status).toBe(409);
+    });
+  });
+
+  describe("prayer requests", () => {
+    beforeEach(async () => {
+      await add(admin, ["ann@x.org"]);
+    });
+
+    it("is not sent unless the author asks", async () => {
+      const { body } = await as(member).call("POST", "/api/prayer-requests", {
+        title: "For my mother",
+        body: "Surgery Thursday.",
+      });
+      expect(body.sendToFriends).toBe(false);
+      await as(reviewer).call("POST", `/api/prayer-requests/${body.id}/approve`);
+      expect((await runSender()).sent).toEqual([]);
+    });
+
+    it("waits for approval, then sends it", async () => {
+      const { body } = await as(member).call("POST", "/api/prayer-requests", {
+        title: "For my mother",
+        body: "Surgery Thursday.",
+        sendToFriends: true,
+      });
+      expect(body.sendToFriends).toBe(true);
+      expect((await runSender()).sent).toEqual([]);
+
+      await as(reviewer).call("POST", `/api/prayer-requests/${body.id}/approve`);
+      const { sent } = await runSender(0);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]!.params).toMatchObject({
+        label: "Prayer request",
+        heading: "For my mother",
+        context: "From Mary Smith",
+        subject: "Prayer request: For my mother",
+      });
+      expect(sent[0]!.params.content).toMatchObject({
+        body: "Surgery Thursday.",
+        attachments: { images: 0, files: [] },
+      });
+    });
+
+    it("is never sent when declined", async () => {
+      const { body } = await as(member).call("POST", "/api/prayer-requests", {
+        title: "For my mother",
+        body: "Surgery Thursday.",
+        sendToFriends: true,
+      });
+      await as(reviewer).call("POST", `/api/prayer-requests/${body.id}/reject`, {});
+      expect((await runSender()).sent).toEqual([]);
+    });
+
+    it("sends a reviewer's own request straight away", async () => {
+      await as(reviewer).call("POST", "/api/prayer-requests", {
+        title: "For the parish",
+        body: "Advent.",
+        sendToFriends: true,
+      });
+      expect((await runSender(0)).sent.map((s) => s.to)).toEqual(["ann@x.org"]);
+    });
+  });
+});

@@ -4,9 +4,13 @@ import { requireOrganizationId, requireRole, type AppEnv } from "../auth";
 import { one } from "../db";
 import { audit } from "../audit";
 import {
+  friendEmailsAddSchema,
+  normalizeFriendEmail,
   organizationAddressSchema,
   organizationWriteSchema,
   uuidSchema,
+  type FriendEmailDto,
+  type FriendEmailsAddResultDto,
   type OrganizationAddressDto,
   type OrganizationDto,
 } from "../types";
@@ -250,6 +254,138 @@ routes.patch("/current", requireRole("ADMIN"), async (c) => {
     organization: row ? toOrganizationAddress(row) : null,
     geocodeWarning: geocode.warning,
   });
+});
+
+/**
+ * The Friends email list: addresses outside the app that a group message or a
+ * prayer request may also be emailed to (see V42__friends_email_list.sql).
+ *
+ * Kept by administrators for the parish they are acting in -- a super admin
+ * included, for whichever church they have chosen -- so `/current`, like the
+ * church address, with no id in the path to name another parish with.
+ */
+interface FriendEmailRow {
+  id: string;
+  email: string;
+  created_at: Date;
+  unsubscribed_at: Date | null;
+}
+
+function toFriendEmail(row: FriendEmailRow): FriendEmailDto {
+  return {
+    id: row.id,
+    email: row.email,
+    createdAt: row.created_at.toISOString(),
+    unsubscribedAt: row.unsubscribed_at?.toISOString() ?? null,
+  };
+}
+
+routes.get("/current/friend-emails", requireRole("ADMIN"), async (c) => {
+  const organizationId = requireOrganizationId(c);
+  const { rows } = await c.get("db").query<FriendEmailRow>(
+    `select id, email::text as email, created_at, unsubscribed_at
+       from friend_emails
+      where organization_id = $1
+      order by email`,
+    [organizationId]
+  );
+  return c.json({ friendEmails: rows.map(toFriendEmail) });
+});
+
+/**
+ * Adds one address or a pasted batch. Every entry is answered for: added,
+ * already there, unsubscribed, or not an address at all -- so a paste of two
+ * hundred with three typos adds the rest and names the three.
+ *
+ * An address that unsubscribed stays unsubscribed. Re-adding it from an old
+ * spreadsheet must not undo what its owner asked for; the admin is told
+ * instead.
+ */
+routes.post("/current/friend-emails", requireRole("ADMIN"), async (c) => {
+  const caller = c.get("caller");
+  const db = c.get("db");
+  const organizationId = requireOrganizationId(c);
+  const payload = friendEmailsAddSchema.parse(await c.req.json());
+
+  const invalid: string[] = [];
+  const emails = new Set<string>();
+  for (const entry of payload.emails) {
+    if (entry.trim() === "") continue;
+    const email = normalizeFriendEmail(entry);
+    if (email) emails.add(email);
+    else invalid.push(entry.trim());
+  }
+
+  const wanted = [...emails];
+  const { rows: inserted } = await db.query<{ email: string }>(
+    `insert into friend_emails (organization_id, email, added_by_person_id)
+     select $1, e, $3 from unnest($2::text[]) as e
+     on conflict (organization_id, email) do nothing
+     returning email::text as email`,
+    [organizationId, wanted, caller.personId]
+  );
+  const added = new Set(inserted.map((row) => row.email));
+  const { rows: existing } = await db.query<{ email: string; unsubscribed: boolean }>(
+    `select email::text as email, unsubscribed_at is not null as unsubscribed
+       from friend_emails
+      where organization_id = $1 and email = any($2::citext[])`,
+    [organizationId, wanted.filter((email) => !added.has(email))]
+  );
+
+  const result: FriendEmailsAddResultDto = {
+    added: wanted.filter((email) => added.has(email)),
+    alreadyOnList: existing.filter((row) => !row.unsubscribed).map((row) => row.email),
+    unsubscribed: existing.filter((row) => row.unsubscribed).map((row) => row.email),
+    invalid,
+  };
+
+  if (result.added.length > 0) {
+    await audit(db, caller, {
+      action: "organization.addFriendEmails",
+      entityType: "organization",
+      entityId: organizationId,
+      changes: { added: result.added },
+    });
+  }
+  return c.json(result);
+});
+
+routes.delete("/current/friend-emails/:id", requireRole("ADMIN"), async (c) => {
+  const caller = c.get("caller");
+  const db = c.get("db");
+  const organizationId = requireOrganizationId(c);
+  const id = uuidSchema.parse(c.req.param("id"));
+
+  const existing = await one<{ unsubscribed: boolean }>(
+    db,
+    `select unsubscribed_at is not null as unsubscribed
+       from friend_emails where id = $1 and organization_id = $2`,
+    [id, organizationId]
+  );
+  if (!existing) throw new HTTPException(404, { message: "That address is not on the list" });
+  // Its row is the record that they asked to stop. Deleting it would let the
+  // next paste of an old spreadsheet put them straight back on the list.
+  if (existing.unsubscribed) {
+    throw new HTTPException(409, {
+      message: "They unsubscribed themselves, so the address is kept to stop it being added back",
+    });
+  }
+  const removed = await one<{ email: string }>(
+    db,
+    `delete from friend_emails
+      where id = $1 and organization_id = $2
+      returning email::text as email`,
+    [id, organizationId]
+  );
+  if (!removed) throw new HTTPException(404, { message: "That address is not on the list" });
+
+  await audit(db, caller, {
+    action: "organization.removeFriendEmail",
+    entityType: "organization",
+    entityId: organizationId,
+    changes: { email: removed.email },
+  });
+  return c.body(null, 204);
 });
 
 routes.patch("/:id", requireRole("SUPER_ADMIN"), async (c) => {

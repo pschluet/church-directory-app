@@ -17,11 +17,22 @@ import { Link } from "../components/nav";
  *
  * Rendered with no session, like an event's share page: the token is the only
  * credential, and it can only ever turn email off.
+ *
+ * `?friend=…` is the same page for somebody on a church's Friends email list --
+ * a person with no account, so there is no Settings to point them to.
  */
 export function Unsubscribe() {
   const [params] = useSearchParams();
-  const token = params.get("token") ?? "";
+  const friendToken = params.get("friend");
+  return friendToken !== null ? (
+    <FriendUnsubscribe token={friendToken} />
+  ) : (
+    <MemberUnsubscribe token={params.get("token") ?? ""} />
+  );
+}
 
+/** Switching notification emails off for a member's account. */
+function MemberUnsubscribe({ token }: { token: string }) {
   const unsubscribe = useMutation({
     mutationFn: () =>
       api("/public/email-unsubscribe", { method: "POST", query: { token }, withOrg: false }),
@@ -68,6 +79,62 @@ export function Unsubscribe() {
             <p className="mt-2 text-ink-muted">
               You will stop getting emails about prayer requests and group messages. Everything
               still shows on the bell in the app.
+            </p>
+            {unsubscribe.isError && (
+              <div className="mt-4">
+                <ErrorNotice
+                  message={
+                    unsubscribe.error instanceof Error
+                      ? unsubscribe.error.message
+                      : "Could not unsubscribe"
+                  }
+                />
+              </div>
+            )}
+            <Button
+              className="mt-6 w-full"
+              disabled={unsubscribe.isPending}
+              onClick={() => unsubscribe.mutate()}
+            >
+              {unsubscribe.isPending ? "Unsubscribing…" : "Unsubscribe"}
+            </Button>
+          </>
+        )}
+      </div>
+    </LandingFrame>
+  );
+}
+
+/** Leaving a church's Friends email list. Nothing to sign in to, so nothing to link to. */
+function FriendUnsubscribe({ token }: { token: string }) {
+  const unsubscribe = useMutation({
+    mutationFn: () =>
+      api("/public/friend-unsubscribe", { method: "POST", query: { token }, withOrg: false }),
+  });
+
+  return (
+    <LandingFrame>
+      <div className="mx-auto max-w-md rounded-lg border border-line bg-surface p-6 shadow-sm md:p-8">
+        {!token ? (
+          <>
+            <h1 className="text-xl font-bold text-ink">That link is incomplete</h1>
+            <p className="mt-2 text-ink-muted">
+              Use the Unsubscribe link at the bottom of any email you were sent.
+            </p>
+          </>
+        ) : unsubscribe.isSuccess ? (
+          <>
+            <h1 className="text-xl font-bold text-ink">You are unsubscribed</h1>
+            <p className="mt-2 text-ink-muted">
+              You will not be sent any more emails from the church&apos;s Friends list.
+            </p>
+          </>
+        ) : (
+          <>
+            <h1 className="text-xl font-bold text-ink">Stop these emails?</h1>
+            <p className="mt-2 text-ink-muted">
+              You will stop getting the messages and prayer requests the church shares with its
+              Friends email list.
             </p>
             {unsubscribe.isError && (
               <div className="mt-4">

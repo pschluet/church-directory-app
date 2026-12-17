@@ -51,6 +51,9 @@ const TABLES = [
   "notification_preferences",
   "group_guidelines_agreements",
   "push_subscriptions",
+  "friend_email_deliveries",
+  "friend_email_sends",
+  "friend_emails",
   "prayer_request_images",
   "prayer_requests",
   // Groups. TRUNCATE ... CASCADE resolves the dependency order itself, so

@@ -172,12 +172,17 @@ export const GROUP_POST_SELECT = `
            where r.post_id = p.id and me.app_user_id = $1) as my_rsvp_guest_count,
          ${HOUSEHOLD_SUBSELECT} as caller_household,
          (select coalesce(sum(1 + pr.guest_count), 0)::int
-            from group_event_public_rsvps pr where pr.post_id = p.id) as rsvp_public_attending
+            from group_event_public_rsvps pr where pr.post_id = p.id) as rsvp_public_attending,
+         fes.id is not null as friends_email,
+         fes.completed_at is not null as friends_email_done,
+         (select count(*)::int from friend_email_deliveries d
+           where d.send_id = fes.id and d.sent_at is not null) as friends_email_sent
     from group_posts p
     join persons_resolved a on a.id = p.author_person_id
     left join group_events ge on ge.post_id = p.id
     left join group_polls gpl on gpl.post_id = p.id
     left join group_signups gsu on gsu.post_id = p.id
+    left join friend_email_sends fes on fes.group_post_id = p.id
 `;
 
 interface AttachmentRow {
@@ -245,6 +250,10 @@ export interface GroupPostRow extends SignupColumnsRow {
   /** Null for a post that is neither an event nor a sign-up. */
   caller_household: HouseholdRow[] | null;
   rsvp_public_attending: number;
+  /** Whether it was also sent to the Friends email list; see V42. */
+  friends_email: boolean;
+  friends_email_done: boolean;
+  friends_email_sent: number;
 }
 
 function toAttachmentDto(row: AttachmentRow): GroupPostAttachmentDto {
@@ -392,6 +401,13 @@ export function toGroupPostDto(
     canDelete: !isDeleted && (isMine || access.canModerate),
     canReport: !isDeleted && !isMine && access.canReadContent,
     canRestore: isDeleted && row.kind === "EVENT" && isMine && row.deleted_by_self === true,
+    friendsEmail:
+      row.friends_email && !isDeleted
+        ? {
+            status: row.friends_email_done ? "SENT" : "PENDING",
+            recipients: row.friends_email_sent,
+          }
+        : null,
   };
 }
 

@@ -1,10 +1,17 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { OrganizationAddressDto, OrganizationDto } from "@shared";
+import {
+  splitFriendEmails,
+  type FriendEmailDto,
+  type FriendEmailsAddResultDto,
+  type OrganizationAddressDto,
+  type OrganizationDto,
+} from "@shared";
 import { api } from "../lib/api";
 import { qk } from "../lib/queryKeys";
 import { useMe } from "../context/MeContext";
 import { AddressAutocomplete } from "../components/AddressAutocomplete";
+import { EnvelopeIcon } from "../components/FriendsListBadge";
 import {
   Badge,
   Button,
@@ -31,6 +38,10 @@ import {
  * - A super administrator also renames the church and switches Map View, via
  *   `PATCH /api/organizations/:id`. At the top of the page they choose which
  *   church they are looking at, and can add a new one.
+ *
+ * Both also keep the church's Friends email list -- addresses outside the app
+ * that a group message or prayer request may be emailed to -- in a section of
+ * its own that saves as it goes.
  *
  * The route is guarded in App.tsx; the API refuses anyone else regardless.
  */
@@ -347,6 +358,8 @@ function AdminChurchForm() {
           <span className="text-ink-muted">Only a super administrator can change this.</span>
         </p>
       </Section>
+
+      <FriendsEmailListSection />
     </>
   );
 }
@@ -414,57 +427,332 @@ function EditChurchForm({ organization }: { organization: OrganizationDto }) {
   });
 
   return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        save.mutate();
-      }}
-    >
-      <Section title="Church">
-        <p className="mt-1 text-sm text-ink-muted">
-          {organization.personCount} {organization.personCount === 1 ? "person" : "people"} ·{" "}
-          {organization.familyCount} {organization.familyCount === 1 ? "family" : "families"}
-        </p>
-        <div className="mt-3 grid gap-4 md:grid-cols-2">
-          <Field label="Name">
-            <input
-              className={inputClass}
-              required
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </Field>
-          <Field label="Short name" hint="Lowercase letters, numbers and hyphens.">
-            <input
-              className={inputClass}
-              required
-              value={slug}
-              onChange={(event) => setSlug(event.target.value)}
-            />
-          </Field>
-        </div>
-      </Section>
-
-      <Section title="Church address">
-        <p className="mt-1 mb-3 text-sm text-ink-muted">{ADDRESS_HELP}</p>
-        <ChurchAddressFields value={address} onChange={setAddress} />
-        {organization.mapViewEnabled && organization.latitude === null && (
-          <p className="mt-3 text-sm text-ink-muted">
-            Map View is on, but no church address has been placed on the map.
+    <>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          save.mutate();
+        }}
+      >
+        <Section title="Church">
+          <p className="mt-1 text-sm text-ink-muted">
+            {organization.personCount} {organization.personCount === 1 ? "person" : "people"} ·{" "}
+            {organization.familyCount} {organization.familyCount === 1 ? "family" : "families"}
           </p>
-        )}
-      </Section>
+          <div className="mt-3 grid gap-4 md:grid-cols-2">
+            <Field label="Name">
+              <input
+                className={inputClass}
+                required
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+              />
+            </Field>
+            <Field label="Short name" hint="Lowercase letters, numbers and hyphens.">
+              <input
+                className={inputClass}
+                required
+                value={slug}
+                onChange={(event) => setSlug(event.target.value)}
+              />
+            </Field>
+          </div>
+        </Section>
 
-      <Section title="Map View">
-        <MapViewToggle
-          checked={mapViewEnabled}
-          onChange={setMapViewEnabled}
-          wasEnabled={organization.mapViewEnabled}
+        <Section title="Church address">
+          <p className="mt-1 mb-3 text-sm text-ink-muted">{ADDRESS_HELP}</p>
+          <ChurchAddressFields value={address} onChange={setAddress} />
+          {organization.mapViewEnabled && organization.latitude === null && (
+            <p className="mt-3 text-sm text-ink-muted">
+              Map View is on, but no church address has been placed on the map.
+            </p>
+          )}
+        </Section>
+
+        <Section title="Map View">
+          <MapViewToggle
+            checked={mapViewEnabled}
+            onChange={setMapViewEnabled}
+            wasEnabled={organization.mapViewEnabled}
+          />
+        </Section>
+
+        <SaveRow
+          pending={save.isPending}
+          label="Save church settings"
+          error={error}
+          saved={saved}
         />
-      </Section>
+      </form>
 
-      <SaveRow pending={save.isPending} label="Save church settings" error={error} saved={saved} />
-    </form>
+      {/* Outside the form: it saves each change itself, not with the button above. */}
+      <FriendsEmailListSection />
+    </>
+  );
+}
+
+/** Long enough that a filter box earns its place. */
+const FRIEND_FILTER_FROM = 10;
+
+/**
+ * The Friends email list: people outside the app who can be sent a group
+ * message (by an administrator, from the composer's + menu) or a prayer
+ * request (when its author ticks the box).
+ *
+ * Collapsed until opened, with the count in its heading -- most visits to this
+ * page are about something else, and a list of two hundred addresses would
+ * bury the rest of it. Adds and removes save on their own.
+ */
+function FriendsEmailListSection() {
+  const { organizationId, reload: reloadMe } = useMe();
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [single, setSingle] = useState("");
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulk, setBulk] = useState("");
+  const [filter, setFilter] = useState("");
+  const [result, setResult] = useState<FriendEmailsAddResultDto | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const list = useQuery({
+    queryKey: qk.friendEmails(organizationId),
+    queryFn: ({ signal }) =>
+      api<{ friendEmails: FriendEmailDto[] }>("/organizations/current/friend-emails", { signal }),
+  });
+  const friends = list.data?.friendEmails ?? [];
+  const subscribed = friends.filter((friend) => friend.unsubscribedAt === null).length;
+
+  async function refresh(): Promise<void> {
+    await queryClient.invalidateQueries({ queryKey: qk.friendEmails(organizationId) });
+    // The composer and the prayer request form offer the list by its count.
+    await reloadMe();
+  }
+
+  const add = useMutation({
+    mutationFn: (emails: string[]) =>
+      api<FriendEmailsAddResultDto>("/organizations/current/friend-emails", {
+        method: "POST",
+        body: { emails },
+      }),
+    onMutate: () => {
+      setError(null);
+      setResult(null);
+    },
+    onSuccess: async (added, emails) => {
+      setResult(added);
+      // Keep what could not be added in the box, so it can be fixed and retried.
+      if (emails.length === 1) {
+        if (added.invalid.length === 0) setSingle("");
+      } else {
+        setBulk(added.invalid.join("\n"));
+      }
+      await refresh();
+    },
+    onError: (err: unknown) => {
+      setError(err instanceof Error ? err.message : "Could not add those addresses");
+    },
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: string) =>
+      api(`/organizations/current/friend-emails/${id}`, { method: "DELETE" }),
+    onMutate: () => {
+      setError(null);
+      setResult(null);
+    },
+    onSuccess: refresh,
+    onError: (err: unknown) => {
+      setError(err instanceof Error ? err.message : "Could not remove that address");
+    },
+  });
+
+  const bulkCount = splitFriendEmails(bulk).length;
+  const needle = filter.trim().toLowerCase();
+  const shown = needle ? friends.filter((friend) => friend.email.includes(needle)) : friends;
+
+  return (
+    <section className="mt-4 rounded-lg border border-line bg-surface">
+      <h2>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls="friends-email-list"
+          onClick={() => setOpen((value) => !value)}
+          className="flex w-full items-center justify-between gap-3 p-4 text-left md:p-5"
+        >
+          <span className="flex flex-wrap items-center gap-2 font-bold text-ink">
+            <EnvelopeIcon className="h-4 w-4 text-accent" />
+            Friends email list
+            {list.data && (
+              <Badge tone={subscribed > 0 ? "accent" : "neutral"}>
+                {subscribed} {subscribed === 1 ? "address" : "addresses"}
+              </Badge>
+            )}
+          </span>
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 20 20"
+            className={`h-5 w-5 shrink-0 text-ink-muted transition-transform ${open ? "rotate-180" : ""}`}
+            fill="currentColor"
+          >
+            <path d="M5.3 7.3a1 1 0 0 1 1.4 0L10 10.6l3.3-3.3a1 1 0 1 1 1.4 1.4l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 0 1 0-1.4Z" />
+          </svg>
+        </button>
+      </h2>
+
+      {open && (
+        <div id="friends-email-list" className="border-t border-line p-4 md:p-5">
+          <p className="text-sm text-ink-muted">
+            People outside the app who can still hear from the church by email. An administrator can
+            send a group message to them from the + menu, and someone asking for prayers can choose
+            to include them. Every email has an unsubscribe link.
+          </p>
+
+          <form
+            className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-end"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (single.trim()) add.mutate([single]);
+            }}
+          >
+            <Field label="Add an address" className="min-w-0 sm:flex-1">
+              <input
+                type="email"
+                className={inputClass}
+                value={single}
+                placeholder="name@example.com"
+                onChange={(event) => setSingle(event.target.value)}
+              />
+            </Field>
+            <Button type="submit" className="shrink-0" disabled={add.isPending || !single.trim()}>
+              Add
+            </Button>
+          </form>
+
+          {bulkOpen ? (
+            <form
+              className="mt-4 space-y-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const emails = splitFriendEmails(bulk);
+                if (emails.length > 0) add.mutate(emails);
+              }}
+            >
+              <Field
+                label="Add many at once"
+                hint="Paste addresses separated by commas, semicolons or new lines. “Name <address>” works too."
+              >
+                <textarea
+                  className={`${inputClass} min-h-32 font-mono text-sm`}
+                  value={bulk}
+                  onChange={(event) => setBulk(event.target.value)}
+                />
+              </Field>
+              <div className="flex flex-wrap gap-2">
+                <Button type="submit" disabled={add.isPending || bulkCount === 0}>
+                  {add.isPending
+                    ? "Adding…"
+                    : bulkCount === 0
+                      ? "Add addresses"
+                      : `Add ${bulkCount} ${bulkCount === 1 ? "address" : "addresses"}`}
+                </Button>
+                <Button variant="ghost" onClick={() => setBulkOpen(false)}>
+                  Done
+                </Button>
+              </div>
+            </form>
+          ) : (
+            <Button variant="secondary" className="mt-3" onClick={() => setBulkOpen(true)}>
+              Add many at once…
+            </Button>
+          )}
+
+          {error && (
+            <p role="alert" className="mt-3 font-bold text-primary">
+              {error}
+            </p>
+          )}
+          {result && <AddResult result={result} />}
+
+          <div className="mt-5">
+            {list.isPending ? (
+              <Spinner label="Loading the Friends email list" />
+            ) : list.error ? (
+              <ErrorNotice message={list.error.message} onRetry={() => void list.refetch()} />
+            ) : friends.length === 0 ? (
+              <p className="text-sm text-ink-muted">Nobody is on the list yet.</p>
+            ) : (
+              <>
+                {friends.length > FRIEND_FILTER_FROM && (
+                  <input
+                    type="search"
+                    aria-label="Filter the Friends email list"
+                    placeholder="Filter…"
+                    className={`${inputClass} mb-2`}
+                    value={filter}
+                    onChange={(event) => setFilter(event.target.value)}
+                  />
+                )}
+                <ul className="divide-y divide-line rounded-md border border-line">
+                  {shown.map((friend) => (
+                    <li
+                      key={friend.id}
+                      className="flex items-center justify-between gap-3 px-3 py-2"
+                    >
+                      <span className="flex min-w-0 flex-wrap items-center gap-2">
+                        <span className="min-w-0 truncate text-ink">{friend.email}</span>
+                        {friend.unsubscribedAt && <Badge>Unsubscribed</Badge>}
+                      </span>
+                      {/* An unsubscribed address stays, as the record that they asked. */}
+                      {!friend.unsubscribedAt && (
+                        <Button
+                          variant="ghost"
+                          className="shrink-0"
+                          aria-label={`Remove ${friend.email}`}
+                          disabled={remove.isPending}
+                          onClick={() => remove.mutate(friend.id)}
+                        >
+                          Remove
+                        </Button>
+                      )}
+                    </li>
+                  ))}
+                  {shown.length === 0 && (
+                    <li className="px-3 py-2 text-sm text-ink-muted">No address matches.</li>
+                  )}
+                </ul>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** What adding did to each address, in one status line plus any it could not read. */
+function AddResult({ result }: { result: FriendEmailsAddResultDto }) {
+  const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const parts = [
+    result.added.length > 0 && `Added ${count(result.added.length, "address", "addresses")}.`,
+    result.alreadyOnList.length > 0 &&
+      `${count(result.alreadyOnList.length, "was", "were")} already on the list.`,
+    result.unsubscribed.length > 0 &&
+      `${result.unsubscribed.join(", ")} unsubscribed themselves, so ${result.unsubscribed.length === 1 ? "it was" : "they were"} left off.`,
+  ].filter(Boolean);
+  return (
+    <div className="mt-3 space-y-1 text-sm">
+      {parts.length > 0 && (
+        <p role="status" className="text-ink-muted">
+          {parts.join(" ")}
+        </p>
+      )}
+      {result.invalid.length > 0 && (
+        <p role="alert" className="font-bold text-primary">
+          Not an email address: {result.invalid.join(", ")}
+        </p>
+      )}
+    </div>
   );
 }
 

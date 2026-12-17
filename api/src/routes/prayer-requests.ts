@@ -29,6 +29,7 @@ import {
   type PrayerRequestDto,
   type PrayerRequestsLiveDto,
 } from "../types";
+import { queueFriendEmail } from "../services/friend-email";
 
 /**
  * Prayer requests: writing one, reviewing one, and reading the page.
@@ -235,14 +236,22 @@ routes.post("/", async (c) => {
       tx,
       `insert into prayer_requests
          (organization_id, author_person_id, title, body,
-          status, posted_at, decided_at, decided_by_person_id)
+          status, posted_at, decided_at, decided_by_person_id, send_to_friends)
        values ($1, $2, $3, $4,
                case when $5 then 'APPROVED' else 'PENDING' end,
                case when $5 then now() end,
                case when $5 then now() end,
-               case when $5 then $2::uuid end)
+               case when $5 then $2::uuid end,
+               $6)
        returning id`,
-      [organizationId, caller.personId, payload.title, payload.body, postDirectly]
+      [
+        organizationId,
+        caller.personId,
+        payload.title,
+        payload.body,
+        postDirectly,
+        payload.sendToFriends,
+      ]
     );
     const id = row!.id;
 
@@ -273,6 +282,13 @@ routes.post("/", async (c) => {
         organizationId,
         actingPersonId: caller.personId,
       });
+      if (payload.sendToFriends) {
+        await queueFriendEmail(tx, {
+          organizationId,
+          prayerRequestId: id,
+          createdByPersonId: caller.personId,
+        });
+      }
     } else {
       // Waiting for review, so the people who can review it are told. Same
       // transaction as the insert for the same reason: a request nobody was
@@ -291,7 +307,11 @@ routes.post("/", async (c) => {
     action: postDirectly ? "prayerRequest.post" : "prayerRequest.create",
     entityType: "prayerRequest",
     entityId: created,
-    changes: { title: payload.title, images: payload.images.length },
+    changes: {
+      title: payload.title,
+      images: payload.images.length,
+      ...(payload.sendToFriends ? { sendToFriends: true } : {}),
+    },
   });
 
   await pushToNotified(db, notified, postDirectly ? "posted" : "review");
@@ -354,6 +374,15 @@ routes.post("/:id/:decision{approve|reject}", requireRole("PRAYER_REQUEST_ADMIN"
         organizationId,
         actingPersonId: caller.personId,
       });
+      // The author asked for it to reach the Friends list too; it is posted
+      // now, so now is when it goes. Never while it was still pending.
+      if (request.send_to_friends) {
+        await queueFriendEmail(tx, {
+          organizationId,
+          prayerRequestId: id,
+          createdByPersonId: request.author_person_id,
+        });
+      }
     }
   });
 

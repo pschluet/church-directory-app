@@ -69,6 +69,11 @@ import {
   fanOutGroupPostReport,
 } from "../services/group-notifications";
 import { unreadGroupMessageCounts } from "../services/notifications";
+import {
+  FRIEND_EMAIL_GRACE_MS,
+  assertCanSendToFriends,
+  queueFriendEmail,
+} from "../services/friend-email";
 import { messagePath, withArrival } from "../notification-links";
 import { sendToUsers, type PushPayload } from "../services/push";
 import {
@@ -1254,6 +1259,7 @@ routes.post("/:id/posts", async (c) => {
   if (payload.kind === "SIGNUP" && payload.signup?.recipientPersonId) {
     await assertPersonInOrganization(db, payload.signup.recipientPersonId, organizationId);
   }
+  if (payload.sendToFriends) await assertCanSendToFriends(db, caller, organizationId);
 
   let notifiedPost: string[] = [];
   let notifiedMention: string[] = [];
@@ -1344,6 +1350,15 @@ routes.post("/:id/posts", async (c) => {
       everyone: payload.mentionsEveryone,
     });
 
+    if (payload.sendToFriends) {
+      await queueFriendEmail(tx, {
+        organizationId,
+        groupPostId: created.id,
+        createdByPersonId: caller.personId,
+        delayMs: FRIEND_EMAIL_GRACE_MS,
+      });
+    }
+
     // Their message is here; "typing" ends now rather than after the window.
     await clearTyping(tx, id, caller.appUserId);
 
@@ -1389,6 +1404,12 @@ routes.patch("/:id/posts/:postId", async (c) => {
   const removeIds = payload.removeAttachmentIds ?? [];
   const addAttachments = payload.addAttachments ?? [];
   const changesAttachments = removeIds.length > 0 || addAttachments.length > 0;
+  // Its email carries words only, so it stays words only.
+  if (row.friends_email && addAttachments.length > 0) {
+    throw new HTTPException(400, {
+      message: "A message sent to the Friends list cannot have photos or files",
+    });
+  }
   let removedAttachments: { photo_key: string; kind: "IMAGE" | "FILE" }[] = [];
 
   if (row.kind === "MESSAGE") {

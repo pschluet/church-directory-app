@@ -184,3 +184,104 @@ describe("Church Settings for a super administrator", () => {
     await waitFor(() => expect(switchOrganization).toHaveBeenCalledWith("org-3"));
   });
 });
+
+describe("the Friends email list", () => {
+  const FRIENDS = "/organizations/current/friend-emails";
+  let friends: { id: string; email: string; createdAt: string; unsubscribedAt: string | null }[];
+
+  beforeEach(() => {
+    meState.isSuperAdmin = false;
+    friends = [
+      { id: "f1", email: "ann@x.org", createdAt: "2026-12-01T00:00:00Z", unsubscribedAt: null },
+      {
+        id: "f2",
+        email: "gone@x.org",
+        createdAt: "2026-12-01T00:00:00Z",
+        unsubscribedAt: "2026-12-02T00:00:00Z",
+      },
+    ];
+    apiMock.mockImplementation(
+      (path: string, options?: { method?: string; body?: { emails: string[] } }) => {
+        if (path === "/organizations/current") return Promise.resolve(ADDRESS);
+        if (path === FRIENDS && options?.method === "POST") {
+          const emails = options.body?.emails ?? [];
+          return Promise.resolve({
+            added: emails.filter((e) => e.includes("@") && e !== "ann@x.org"),
+            alreadyOnList: emails.filter((e) => e === "ann@x.org"),
+            unsubscribed: [],
+            invalid: emails.filter((e) => !e.includes("@")),
+          });
+        }
+        if (path === FRIENDS) return Promise.resolve({ friendEmails: friends });
+        if (path.startsWith(`${FRIENDS}/`)) return Promise.resolve(null);
+        return Promise.reject(new Error(`unexpected ${path}`));
+      }
+    );
+  });
+
+  const toggle = () => screen.findByRole("button", { name: /Friends email list/ });
+
+  it("is collapsed, with the count of subscribed addresses in its heading", async () => {
+    renderWithProviders(<ChurchSettings />);
+    const button = await toggle();
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    await waitFor(() => expect(button).toHaveTextContent("1 address"));
+    expect(screen.queryByText("ann@x.org")).toBeNull();
+
+    await userEvent.click(button);
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("ann@x.org")).toBeInTheDocument();
+    expect(screen.getByText("Unsubscribed")).toBeInTheDocument();
+    // Somebody who unsubscribed stays, as the record of it: no Remove.
+    expect(screen.queryByRole("button", { name: "Remove gone@x.org" })).toBeNull();
+  });
+
+  it("adds one address", async () => {
+    renderWithProviders(<ChurchSettings />);
+    await userEvent.click(await toggle());
+    await userEvent.type(screen.getByLabelText("Add an address"), "bob@x.org");
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith(FRIENDS, {
+        method: "POST",
+        body: { emails: ["bob@x.org"] },
+      })
+    );
+    expect(await screen.findByText("Added 1 address.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Add an address")).toHaveValue("");
+    // The composer and prayer form offer the list by its count, held on /me.
+    expect(reload).toHaveBeenCalled();
+  });
+
+  it("adds many at once, and names what it could not read", async () => {
+    renderWithProviders(<ChurchSettings />);
+    await userEvent.click(await toggle());
+    await userEvent.click(screen.getByRole("button", { name: "Add many at once…" }));
+    const box = screen.getByLabelText(/^Add many at once/);
+    await userEvent.type(box, "ann@x.org, bob@x.org; nope{Enter}cy@x.org");
+    await userEvent.click(screen.getByRole("button", { name: "Add 4 addresses" }));
+
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith(FRIENDS, {
+        method: "POST",
+        body: { emails: ["ann@x.org", "bob@x.org", "nope", "cy@x.org"] },
+      })
+    );
+    expect(
+      await screen.findByText("Added 2 addresses. 1 was already on the list.")
+    ).toBeInTheDocument();
+    expect(screen.getByText("Not an email address: nope")).toBeInTheDocument();
+    // What could not be added stays in the box to be fixed.
+    expect(box).toHaveValue("nope");
+  });
+
+  it("removes an address", async () => {
+    renderWithProviders(<ChurchSettings />);
+    await userEvent.click(await toggle());
+    await userEvent.click(screen.getByRole("button", { name: "Remove ann@x.org" }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith(`${FRIENDS}/f1`, { method: "DELETE" })
+    );
+  });
+});

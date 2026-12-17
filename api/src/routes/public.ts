@@ -439,4 +439,23 @@ routes.post("/email-unsubscribe", async (c) => {
   return c.body(null, 204);
 });
 
+/**
+ * One-click unsubscribe from the Friends email list -- the same shape and the
+ * same reasoning as `/email-unsubscribe` above, for addresses that have no
+ * account. Stamped rather than deleted, so the address cannot be pasted back
+ * onto the list by an admin (see V42__friends_email_list.sql).
+ */
+routes.post("/friend-unsubscribe", async (c) => {
+  const token = c.req.query("token") ?? "";
+  if (UUID.test(token)) {
+    await c.get("db").query(
+      `update friend_emails
+            set unsubscribed_at = now()
+          where unsubscribe_token = $1 and unsubscribed_at is null`,
+      [token]
+    );
+  }
+  return c.body(null, 204);
+});
+
 export default routes;

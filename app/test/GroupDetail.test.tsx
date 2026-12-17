@@ -71,7 +71,7 @@ vi.mock("../src/components/EmojiPickerPanel", () => ({
   ),
 }));
 
-const adminState = { isAdmin: false };
+const adminState = { isAdmin: false, friendsListCount: 0 };
 
 vi.mock("../src/context/MeContext", () => ({
   useMe: () => ({
@@ -80,6 +80,7 @@ vi.mock("../src/context/MeContext", () => ({
       person: { id: "person-me", firstName: "Me", lastName: "Myself" },
     } as unknown as MeDto,
     isAdmin: adminState.isAdmin,
+    friendsListCount: adminState.friendsListCount,
     organizationId: "org-1",
     maps: null,
   }),
@@ -179,6 +180,7 @@ function post(overrides: Partial<GroupPostDto> = {}): GroupPostDto {
     canDelete: false,
     canReport: false,
     canRestore: false,
+    friendsEmail: null,
     ...overrides,
   };
 }
@@ -317,6 +319,7 @@ describe("GroupDetail", () => {
   beforeEach(() => {
     apiMock.mockReset();
     adminState.isAdmin = false;
+    adminState.friendsListCount = 0;
     pickerOverride.value = null;
     seq = 0;
     resetRecentReactions();
@@ -655,6 +658,108 @@ describe("GroupDetail", () => {
       await userEvent.click(copy);
       expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/groups/g1`);
       expect(await within(dialog).findByRole("button", { name: "Copied" })).toBeInTheDocument();
+    });
+  });
+
+  describe("sending to the Friends list", () => {
+    const openPlus = async () =>
+      userEvent.click(await screen.findByRole("button", { name: "Add to this message" }));
+
+    it("is not offered to a member who is not an app administrator", async () => {
+      adminState.friendsListCount = 3;
+      stub();
+      renderPage();
+      await openPlus();
+      expect(screen.queryByRole("menuitem", { name: /Friends list/ })).toBeNull();
+    });
+
+    it("is not offered while the list is empty", async () => {
+      adminState.isAdmin = true;
+      stub();
+      renderPage();
+      await openPlus();
+      expect(screen.queryByRole("menuitem", { name: /Friends list/ })).toBeNull();
+    });
+
+    it("lets an administrator send a words-only message to the list", async () => {
+      adminState.isAdmin = true;
+      adminState.friendsListCount = 3;
+      stub();
+      renderPage();
+      await openPlus();
+      await userEvent.click(screen.getByRole("menuitem", { name: "Send to Friends list" }));
+
+      // The reminder says who will get it, and that it is words only.
+      const status = await screen.findByText("Also emailing the Friends list");
+      expect(status.closest("[role=status]")).toHaveTextContent("3 people outside the app");
+
+      // While it is on, nothing else can be added.
+      await openPlus();
+      expect(screen.queryByRole("menuitem", { name: "Photo or file" })).toBeNull();
+      expect(screen.queryByRole("menuitem", { name: "Event…" })).toBeNull();
+      expect(screen.queryByRole("menuitem", { name: "Poll…" })).toBeNull();
+      expect(screen.queryByRole("menuitem", { name: "Sign-up…" })).toBeNull();
+      await userEvent.keyboard("{Escape}");
+
+      const bar = screen.getByRole("textbox", { name: "Message" });
+      await typeInBar(bar, "Fish fry Friday{Enter}");
+      await waitFor(() =>
+        expect(apiMock).toHaveBeenCalledWith(
+          "/groups/g1/posts",
+          expect.objectContaining({
+            method: "POST",
+            body: expect.objectContaining({ body: "Fish fry Friday", sendToFriends: true }),
+          })
+        )
+      );
+      // Each message is chosen on its own: the next one starts off.
+      await waitFor(() => expect(screen.queryByText("Also emailing the Friends list")).toBeNull());
+    });
+
+    it("can be switched off again before sending", async () => {
+      adminState.isAdmin = true;
+      adminState.friendsListCount = 1;
+      stub();
+      renderPage();
+      await openPlus();
+      await userEvent.click(screen.getByRole("menuitem", { name: "Send to Friends list" }));
+      expect(await screen.findByText(/1 person outside the app/)).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Don’t send to Friends list" }));
+      expect(screen.queryByText("Also emailing the Friends list")).toBeNull();
+
+      const bar = screen.getByRole("textbox", { name: "Message" });
+      await typeInBar(bar, "Members only{Enter}");
+      await waitFor(() =>
+        expect(apiMock).toHaveBeenCalledWith(
+          "/groups/g1/posts",
+          expect.objectContaining({
+            body: expect.not.objectContaining({ sendToFriends: true }),
+          })
+        )
+      );
+    });
+
+    it("marks a message that went to the list", async () => {
+      stub({
+        pages: [
+          {
+            posts: [
+              post({ body: "Fish fry Friday", friendsEmail: { status: "SENT", recipients: 40 } }),
+              post({ body: "Still going", friendsEmail: { status: "PENDING", recipients: 0 } }),
+              post({ body: "Members only" }),
+            ],
+            nextCursor: null,
+          },
+        ],
+      });
+      renderPage();
+      const sent = await screen.findByText("Sent to Friends list");
+      expect(sent.closest("[title]")).toHaveAttribute(
+        "title",
+        "Also emailed to 40 people on the church’s Friends list."
+      );
+      expect(screen.getByText("Sending to Friends list…")).toBeInTheDocument();
+      expect(screen.getAllByText(/to Friends list/)).toHaveLength(2);
     });
   });
 

@@ -46,9 +46,13 @@ function asHomeParishCaller(caller: Caller): Caller {
 async function loadMe(db: AppEnv["Variables"]["db"], caller: Caller): Promise<MeDto> {
   const [org, person, guidelines, pendingEmailChange] = await Promise.all([
     caller.organizationId
-      ? one<{ id: string; name: string; map_view_enabled: boolean }>(
+      ? one<{ id: string; name: string; map_view_enabled: boolean; friends_list_count: number }>(
           db,
-          "select id, name, map_view_enabled from organizations where id = $1",
+          `select o.id, o.name, o.map_view_enabled,
+                  (select count(*)::int from friend_emails f
+                    where f.organization_id = o.id and f.unsubscribed_at is null)
+                    as friends_list_count
+             from organizations o where o.id = $1`,
           [caller.organizationId]
         )
       : Promise.resolve(null),
@@ -125,6 +129,7 @@ async function loadMe(db: AppEnv["Variables"]["db"], caller: Caller): Promise<Me
     groupGuidelinesAgreedVersion: guidelines?.version ?? null,
     groupGuidelinesAgreedAt: guidelines?.agreed_at.toISOString() ?? null,
     pendingEmailChange,
+    friendsListCount: org?.friends_list_count ?? 0,
   };
 }
 

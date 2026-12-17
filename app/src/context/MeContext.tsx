@@ -40,6 +40,11 @@ interface MeContextValue {
   mapViewEnabled: boolean;
   /** The Google Maps browser key and Map ID, or nulls. Both, or neither. */
   maps: { browserKey: string; mapId: string } | null;
+  /**
+   * Subscribed addresses on this parish's Friends email list. Zero hides every
+   * "send to the Friends list" option: there would be nobody to send to.
+   */
+  friendsListCount: number;
   /** Super admins only; a no-op for everyone else. */
   switchOrganization: (organizationId: string) => Promise<void>;
 }
@@ -136,6 +141,7 @@ export function MeProvider({ children }: { children: ReactNode }) {
       canApprovePrayerRequests: me ? hasRole(me.appUser.role, "PRAYER_REQUEST_ADMIN") : false,
       organizationId: me?.organization?.id ?? null,
       mapViewEnabled: me?.mapViewEnabled ?? false,
+      friendsListCount: me?.friendsListCount ?? 0,
       /*
        * Nulls collapse to one null. The two are useless apart -- Advanced
        * Markers need a Map ID and a map needs a key -- so a caller that had to
