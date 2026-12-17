@@ -1178,10 +1178,14 @@ async function insertAttachments(
   if (attachments.length === 0) return;
   await tx.query(
     `insert into group_post_attachments
-       (post_id, photo_key, kind, filename, content_type, byte_size, width, height, position)
-     select $1, key, kind, filename, content_type, byte_size, width, height, position - 1 + $9
-       from unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::int[], $7::int[], $8::int[])
-            with ordinality as t(key, kind, filename, content_type, byte_size, width, height, position)`,
+       (post_id, photo_key, kind, filename, content_type, byte_size, width, height, email_copy,
+        position)
+     select $1, key, kind, filename, content_type, byte_size, width, height, email_copy,
+            position - 1 + $9
+       from unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::int[], $7::int[], $8::int[],
+                   $10::boolean[])
+            with ordinality as t(key, kind, filename, content_type, byte_size, width, height,
+                                 email_copy, position)`,
     [
       postId,
       attachments.map((a) => a.photoKey),
@@ -1192,6 +1196,8 @@ async function insertAttachments(
       attachments.map((a) => a.width ?? null),
       attachments.map((a) => a.height ?? null),
       startPosition,
+      // Only an image has one; a FILE claiming a copy is simply not believed.
+      attachments.map((a) => a.kind === "IMAGE" && (a.emailCopy ?? false)),
     ]
   );
 }

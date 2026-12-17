@@ -3165,7 +3165,6 @@ export function ChatComposer({
   const [signupOpen, setSignupOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const picker = useGroupAttachmentPicker();
   /*
    * "Send to Friends list": also email this message to the church's addresses
    * outside the app. App administrators only, top-level messages only, and
@@ -3177,6 +3176,10 @@ export function ChatComposer({
   const canSendToFriends = isAdmin && !parentPostId && (friendsListCount ?? 0) > 0;
   const [toFriends, setToFriends] = useState(false);
   const sendingToFriends = toFriends && canSendToFriends && !editing;
+  // Any picture this admin adds might end up in a Friends list email -- the
+  // choice can be made after the picture -- so each also goes up as a JPEG,
+  // which every mail app can show (Outlook for Windows cannot show WebP).
+  const picker = useGroupAttachmentPicker({ emailCopy: canSendToFriends });
   /*
    * The list's size comes from /me, read once and kept for a while; refresh it
    * when an admin opens a group so the + menu never offers an emptied list.

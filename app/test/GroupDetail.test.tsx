@@ -42,6 +42,8 @@ vi.mock("../src/lib/api", async () => {
  * test that wants to say "a picture has been added" swaps in a fixed state.
  */
 const pickerOverride: { value: Partial<GroupAttachmentPicker> | null } = { value: null };
+/** What the composer last asked the picker for. */
+const pickerOptions: { value: { emailCopy?: boolean } | undefined } = { value: undefined };
 
 vi.mock("../src/components/useGroupAttachmentPicker", async () => {
   const actual = await vi.importActual<typeof import("../src/components/useGroupAttachmentPicker")>(
@@ -49,8 +51,9 @@ vi.mock("../src/components/useGroupAttachmentPicker", async () => {
   );
   return {
     ...actual,
-    useGroupAttachmentPicker: () => {
-      const real = actual.useGroupAttachmentPicker();
+    useGroupAttachmentPicker: (options?: { emailCopy?: boolean }) => {
+      pickerOptions.value = options;
+      const real = actual.useGroupAttachmentPicker(options);
       return pickerOverride.value ? { ...real, ...pickerOverride.value } : real;
     },
   };
@@ -690,6 +693,23 @@ describe("GroupDetail", () => {
       renderPage();
       await screen.findByRole("button", { name: "Add to this message" });
       expect(reloadMe).toHaveBeenCalled();
+    });
+
+    it("has an administrator's pictures also saved as JPEG for the email", async () => {
+      adminState.isAdmin = true;
+      adminState.friendsListCount = 3;
+      stub();
+      renderPage();
+      await screen.findByRole("button", { name: "Add to this message" });
+      expect(pickerOptions.value).toEqual({ emailCopy: true });
+    });
+
+    it("makes no JPEG copies when the message cannot go to the list", async () => {
+      adminState.isAdmin = true;
+      stub();
+      renderPage();
+      await screen.findByRole("button", { name: "Add to this message" });
+      expect(pickerOptions.value).toEqual({ emailCopy: false });
     });
 
     it("does not check the list for a member", async () => {

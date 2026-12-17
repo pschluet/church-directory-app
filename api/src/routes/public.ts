@@ -31,7 +31,12 @@ import {
   type PublicEventDto,
 } from "../types";
 import { submitDirectoryRequest } from "./directory-requests";
-import { GROUP_ATTACHMENT_FILE_OBJECT, photoVariantKeys, presignDownload } from "../photos";
+import {
+  EMAIL_COPY_OBJECT,
+  GROUP_ATTACHMENT_FILE_OBJECT,
+  photoVariantKeys,
+  presignDownload,
+} from "../photos";
 
 /**
  * An event's public share page -- /e/<token> in the SPA, for somebody with no
@@ -479,16 +484,17 @@ routes.get("/friend-attachments/:token", async (c) => {
     kind: "IMAGE" | "FILE";
     filename: string | null;
     content_type: string | null;
+    email_copy: boolean;
   }>(
     c.get("db"),
-    `select a.photo_key, a.kind, a.filename, a.content_type
+    `select a.photo_key, a.kind, a.filename, a.content_type, a.email_copy
        from group_post_attachments a
        join group_posts gp on gp.id = a.post_id
       where a.public_token = $1
         and gp.deleted_at is null
         and exists (select 1 from friend_email_sends s where s.group_post_id = gp.id)
      union all
-     select i.photo_key, 'IMAGE', null, null
+     select i.photo_key, 'IMAGE', null, null, i.email_copy
        from prayer_request_images i
        join prayer_requests pr on pr.id = i.prayer_request_id
       where i.public_token = $1
@@ -506,7 +512,12 @@ routes.get("/friend-attachments/:token", async (c) => {
           contentType: row.content_type ?? "application/octet-stream",
           filename: row.filename ?? "file",
         })
-      : await presignDownload(photoVariantKeys(row.photo_key).full, {});
+      : row.email_copy
+        ? // The JPEG copy where there is one: every mail app can show it.
+          await presignDownload(`${row.photo_key}${EMAIL_COPY_OBJECT}`, {
+            contentType: "image/jpeg",
+          })
+        : await presignDownload(photoVariantKeys(row.photo_key).full, {});
   c.header("Cache-Control", "private, max-age=300");
   return c.redirect(url, 302);
 });

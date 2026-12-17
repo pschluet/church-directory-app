@@ -306,7 +306,10 @@ readers never signed up for the app, so every one carries a one-click unsubscrib
 address that used it stays off the list even if an admin pastes it in again. Photos are shown in
 the email and files linked, through `/api/public/friend-attachments/<token>`: an unguessable
 link that redirects to a ten-minute S3 URL, and only while the message (or approved prayer
-request) still stands. S3 GETs and transfer for these are pennies at parish scale.
+request) still stands. S3 GETs and transfer for these are pennies at parish scale. Because
+Outlook for Windows cannot show WebP, a photo that might be emailed (an admin's group message,
+or a prayer request while the list has addresses) is also uploaded as a JPEG (`<prefix>email`),
+and the link serves that copy when there is one.
 
 **Google Maps is $0/month at parish scale**, and not marginally. Every SKU used here gets
 10,000 free calls per month and the allowances do not pool: Dynamic Maps, Geocoding and Place

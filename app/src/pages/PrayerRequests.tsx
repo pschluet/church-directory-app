@@ -685,7 +685,9 @@ function ComposeModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const picker = useAttachmentPicker();
+  // The box may be ticked after the photos are added, so while there is a
+  // list at all each photo also goes up as a JPEG for the Friends list email.
+  const picker = useAttachmentPicker({ emailCopy: friendsListCount > 0 });
   /*
    * The count rides on /me, which is read once and kept for a while; another
    * admin may have emptied the list since. Ask again on opening so the

@@ -761,6 +761,8 @@ export const prayerRequestImageSchema = z.object({
     .endsWith("/", "A photo key must be the rendition prefix, ending in /"),
   width: z.number().int().positive().max(20000),
   height: z.number().int().positive().max(20000),
+  /** A JPEG copy was uploaded too, for the Friends list email -- see V44. */
+  emailCopy: z.boolean().optional(),
 });
 export type PrayerRequestImage = z.infer<typeof prayerRequestImageSchema>;
 
@@ -1193,6 +1195,8 @@ export const groupPostAttachmentSchema = z.object({
   byteSize: z.number().int().positive(),
   width: z.number().int().positive().max(20000).optional(),
   height: z.number().int().positive().max(20000).optional(),
+  /** An IMAGE's JPEG copy was uploaded too, for the Friends list email -- see V44. */
+  emailCopy: z.boolean().optional(),
 });
 export type GroupPostAttachment = z.infer<typeof groupPostAttachmentSchema>;
 
@@ -2849,7 +2853,11 @@ export type PhotoUpload = z.infer<typeof photoUploadSchema>;
  */
 export const prayerRequestImageUploadSchema = z.object({
   contentType: z.enum(PHOTO_UPLOAD_TYPES),
-  renditions: z.object({ thumb: renditionSizeSchema, full: renditionSizeSchema }),
+  renditions: z.object({
+    thumb: renditionSizeSchema,
+    full: renditionSizeSchema,
+    email: renditionSizeSchema.optional(),
+  }),
 });
 export type PrayerRequestImageUpload = z.infer<typeof prayerRequestImageUploadSchema>;
 
@@ -2890,7 +2898,11 @@ export const groupAttachmentUploadSchema = z.discriminatedUnion("kind", [
     kind: z.literal("IMAGE"),
     contentType: z.enum(PHOTO_UPLOAD_TYPES),
     filename: z.string().trim().min(1).max(255),
-    renditions: z.object({ thumb: renditionSizeSchema, full: renditionSizeSchema }),
+    renditions: z.object({
+      thumb: renditionSizeSchema,
+      full: renditionSizeSchema,
+      email: renditionSizeSchema.optional(),
+    }),
   }),
   z.object({
     kind: z.literal("FILE"),
@@ -2904,8 +2916,8 @@ export type GroupAttachmentUpload = z.infer<typeof groupAttachmentUploadSchema>;
 export interface GroupAttachmentUploadDto {
   photoKey: string;
   kind: GroupAttachmentKind;
-  /** One URL for a FILE, `{thumb, full}` for an IMAGE. */
-  uploadUrls: { file: string } | Record<PhotoRendition, string>;
+  /** One URL for a FILE, `{thumb, full}` (and `email` when asked) for an IMAGE. */
+  uploadUrls: { file: string } | (Record<PhotoRendition, string> & { email?: string });
 }
 
 export interface PhotoUploadDto {
@@ -2914,7 +2926,7 @@ export interface PhotoUploadDto {
    * stored in `photo_key` and handed back to the attach endpoint.
    */
   photoKey: string;
-  uploadUrls: Record<PhotoRendition, string> & { card?: string };
+  uploadUrls: Record<PhotoRendition, string> & { card?: string; email?: string };
 }
 
 /**

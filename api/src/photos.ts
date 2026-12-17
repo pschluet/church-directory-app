@@ -158,6 +158,13 @@ export function photoUrls(key: string | null): PhotoUrls {
   return { thumbUrl: `/${keys.thumb}`, fullUrl: `/${keys.full}` };
 }
 
+/**
+ * Where an attachment's JPEG copy lives, next to its renditions: the one a
+ * Friends list email shows, because Outlook for Windows cannot show WebP.
+ * Always JPEG, whatever the renditions were encoded as -- see V44.
+ */
+export const EMAIL_COPY_OBJECT = "email";
+
 /** The same-origin download path for a group post FILE attachment. */
 export function groupAttachmentFileUrl(key: string): string {
   return `/${key}${GROUP_ATTACHMENT_FILE_OBJECT}`;
@@ -245,8 +252,8 @@ export async function presignGroupAttachmentFile(
 export async function presignUploads(
   photoKey: string,
   contentType: PhotoUploadType,
-  lengths: Record<PhotoRendition, number> & { card?: number }
-): Promise<Record<PhotoRendition, string> & { card?: string }> {
+  lengths: Record<PhotoRendition, number> & { card?: number; email?: number }
+): Promise<Record<PhotoRendition, string> & { card?: string; email?: string }> {
   const keys = photoVariantKeys(photoKey);
   const urls = await Promise.all(
     PHOTO_RENDITIONS.map((rendition) =>
@@ -256,11 +263,20 @@ export async function presignUploads(
   const result = Object.fromEntries(PHOTO_RENDITIONS.map((r, i) => [r, urls[i]])) as Record<
     PhotoRendition,
     string
-  > & { card?: string };
+  > & { card?: string; email?: string };
 
   if (lengths.card !== undefined) {
     const cardKey = familyCardKey(photoKey);
     if (cardKey) result.card = await presignUpload(cardKey, contentType, lengths.card);
+  }
+
+  // JPEG whatever the renditions are: it exists for mail apps that cannot show WebP.
+  if (lengths.email !== undefined && photoKey.endsWith("/")) {
+    result.email = await presignUpload(
+      `${photoKey}${EMAIL_COPY_OBJECT}`,
+      "image/jpeg",
+      lengths.email
+    );
   }
 
   return result;
@@ -318,7 +334,15 @@ export async function deletePhoto(key: string | null): Promise<void> {
   if (!key || STORAGE === "local") return;
   const keys = photoVariantKeys(key);
   const hasCardRendition = key.includes("/family/");
-  const all = { ...keys, ...(hasCardRendition ? { card: familyCardKey(key) } : {}) };
+  // A prayer request or group post image may have a JPEG copy for the Friends
+  // list email. Asking S3 to delete one that was never uploaded is harmless.
+  const mayHaveEmailCopy =
+    key.endsWith("/") && (key.includes("/prayer-request/") || key.includes("/group-post/"));
+  const all = {
+    ...keys,
+    ...(hasCardRendition ? { card: familyCardKey(key) } : {}),
+    ...(mayHaveEmailCopy ? { email: `${key}${EMAIL_COPY_OBJECT}` } : {}),
+  };
   // A legacy key resolves both renditions to the same object; dedupe so the
   // request is not asking S3 to delete it twice.
   const objects = [...new Set(Object.values(all).filter((v): v is string => Boolean(v)))].map(

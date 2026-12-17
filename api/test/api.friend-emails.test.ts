@@ -485,6 +485,56 @@ describe.skipIf(!hasDb)("Friends email list", () => {
       expect((await fetchPublic(`/api/public/friend-attachments/${fileToken}`)).status).toBe(404);
     });
 
+    it("shows a photo's JPEG copy where one was uploaded", async () => {
+      const withCopy = { ...image("05"), emailCopy: true };
+      // A FILE claiming a copy is not believed: there is no picture to copy.
+      const fileClaim = { ...file("06"), emailCopy: true };
+      const res = await post(admin, {
+        body: "This week",
+        attachments: [withCopy, image("07"), fileClaim],
+        sendToFriends: true,
+      });
+      expect(res.status).toBe(201);
+      const { rows } = await db().query<{ email_copy: boolean }>(
+        "select email_copy from group_post_attachments where post_id = $1 order by position",
+        [res.body.id]
+      );
+      expect(rows.map((r) => r.email_copy)).toEqual([true, false, false]);
+
+      const [copied, plain, doc] = await tokensOf(res.body.id);
+      const at = async (token: string | undefined) =>
+        (await fetchPublic(`/api/public/friend-attachments/${token}`)).headers.get("location");
+      expect(await at(copied)).toBe(`/${withCopy.photoKey}email`);
+      // Older photos, uploaded with no copy, still show their WebP rendition.
+      expect(await at(plain)).toBe(`/${image("07").photoKey}full`);
+      expect(await at(doc)).toBe(`/${fileClaim.photoKey}file`);
+    });
+
+    it("presigns the JPEG copy when the upload asks for one", async () => {
+      const res = await as(admin).call("POST", "/api/uploads/group-attachment", {
+        kind: "IMAGE",
+        contentType: "image/webp",
+        filename: "fish.jpg",
+        renditions: {
+          thumb: { contentLength: 100 },
+          full: { contentLength: 200 },
+          email: { contentLength: 300 },
+        },
+      });
+      expect(res.status).toBe(200);
+      expect(res.body.uploadUrls.email).toBe(`/${res.body.photoKey}email`);
+
+      const prayer = await as(member).call("POST", "/api/uploads/prayer-request-image", {
+        contentType: "image/webp",
+        renditions: {
+          thumb: { contentLength: 100 },
+          full: { contentLength: 200 },
+          email: { contentLength: 300 },
+        },
+      });
+      expect(prayer.body.uploadUrls.email).toBe(`/${prayer.body.photoKey}email`);
+    });
+
     it("may have photos and files added while it waits to send", async () => {
       const res = await post(admin, { body: "This week", sendToFriends: true });
       const patched = await as(admin).call("PATCH", `/api/groups/${groupId}/posts/${res.body.id}`, {
@@ -557,15 +607,14 @@ describe.skipIf(!hasDb)("Friends email list", () => {
       const { body } = await as(member).call("POST", "/api/prayer-requests", {
         title: "For my mother",
         body: "Surgery Thursday.",
-        images: [{ photoKey, width: 800, height: 600 }],
+        images: [{ photoKey, width: 800, height: 600, emailCopy: true }],
         sendToFriends: true,
       });
-      const {
-        rows: [{ public_token: token }],
-      } = await db().query<{ public_token: string }>(
+      const { rows } = await db().query<{ public_token: string }>(
         "select public_token from prayer_request_images where prayer_request_id = $1",
         [body.id]
       );
+      const token = rows[0]!.public_token;
       const link = `/api/public/friend-attachments/${token}`;
 
       // Not while it waits for a reviewer.
@@ -579,7 +628,8 @@ describe.skipIf(!hasDb)("Friends email list", () => {
       });
       const res = await fetchPublic(link);
       expect(res.status).toBe(302);
-      expect(res.headers.get("location")).toBe(`/${photoKey}full`);
+      // Its JPEG copy, which every mail app can show.
+      expect(res.headers.get("location")).toBe(`/${photoKey}email`);
     });
 
     it("is never sent when declined", async () => {

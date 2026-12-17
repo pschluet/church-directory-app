@@ -255,15 +255,17 @@ routes.post("/", async (c) => {
     // the order the author arranged them in is the order everyone reads.
     if (payload.images.length > 0) {
       await tx.query(
-        `insert into prayer_request_images (prayer_request_id, photo_key, width, height, position)
-         select $1, key, width, height, position - 1
-           from unnest($2::text[], $3::int[], $4::int[])
-                with ordinality as t(key, width, height, position)`,
+        `insert into prayer_request_images
+           (prayer_request_id, photo_key, width, height, email_copy, position)
+         select $1, key, width, height, email_copy, position - 1
+           from unnest($2::text[], $3::int[], $4::int[], $5::boolean[])
+                with ordinality as t(key, width, height, email_copy, position)`,
         [
           id,
           payload.images.map((image) => image.photoKey),
           payload.images.map((image) => image.width),
           payload.images.map((image) => image.height),
+          payload.images.map((image) => image.emailCopy ?? false),
         ]
       );
     }

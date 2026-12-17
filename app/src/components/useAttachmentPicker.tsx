@@ -43,8 +43,18 @@ export interface AttachmentPicker {
   full: boolean;
 }
 
-export function useAttachmentPicker(): AttachmentPicker {
+export function useAttachmentPicker(
+  options: {
+    /**
+     * Also upload a JPEG copy of each photo, for a request that may be emailed
+     * to the Friends list. Read when a file is picked.
+     */
+    emailCopy?: boolean;
+  } = {}
+): AttachmentPicker {
   const inputRef = useRef<HTMLInputElement>(null);
+  const emailCopy = useRef(false);
+  emailCopy.current = options.emailCopy ?? false;
   const [images, setImages] = useState<PrayerRequestImage[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -85,13 +95,19 @@ export function useAttachmentPicker(): AttachmentPicker {
           const renditions = await renderRenditions(
             working,
             { main: { x: 0, y: 0, width: working.width, height: working.height } },
-            "attachment"
+            "attachment",
+            { emailCopy: emailCopy.current }
           );
           const photoKey = await uploadPrayerRequestImage(renditions);
           accepted += 1;
           setImages((previous) => [
             ...previous,
-            { photoKey, width: renditions.size.width, height: renditions.size.height },
+            {
+              photoKey,
+              width: renditions.size.width,
+              height: renditions.size.height,
+              ...(renditions.blobs.email ? { emailCopy: true } : {}),
+            },
           ]);
         } catch (err) {
           // Per file, so one bad photo does not discard the others.
