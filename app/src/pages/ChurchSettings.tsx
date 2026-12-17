@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  splitFriendEmails,
+  friendDisplayName,
+  parseFriendEmails,
   type FriendEmailDto,
+  type FriendEmailEntry,
   type FriendEmailsAddResultDto,
   type OrganizationAddressDto,
   type OrganizationDto,
@@ -507,7 +509,8 @@ function FriendsEmailListSection() {
   const { organizationId, reload: reloadMe } = useMe();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [single, setSingle] = useState("");
+  const [single, setSingle] = useState({ firstName: "", lastName: "", email: "" });
+  const [editing, setEditing] = useState<string | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulk, setBulk] = useState("");
   const [filter, setFilter] = useState("");
@@ -529,20 +532,20 @@ function FriendsEmailListSection() {
   }
 
   const add = useMutation({
-    mutationFn: (emails: string[]) =>
+    mutationFn: (friends: FriendEmailEntry[]) =>
       api<FriendEmailsAddResultDto>("/organizations/current/friend-emails", {
         method: "POST",
-        body: { emails },
+        body: { friends },
       }),
     onMutate: () => {
       setError(null);
       setResult(null);
     },
-    onSuccess: async (added, emails) => {
+    onSuccess: async (added, friends) => {
       setResult(added);
       // Keep what could not be added in the box, so it can be fixed and retried.
-      if (emails.length === 1) {
-        if (added.invalid.length === 0) setSingle("");
+      if (friends.length === 1) {
+        if (added.invalid.length === 0) setSingle({ firstName: "", lastName: "", email: "" });
       } else {
         setBulk(added.invalid.join("\n"));
       }
@@ -566,9 +569,15 @@ function FriendsEmailListSection() {
     },
   });
 
-  const bulkCount = splitFriendEmails(bulk).length;
+  const bulkCount = parseFriendEmails(bulk).length;
   const needle = filter.trim().toLowerCase();
-  const shown = needle ? friends.filter((friend) => friend.email.includes(needle)) : friends;
+  const shown = needle
+    ? friends.filter(
+        (friend) =>
+          friend.email.includes(needle) ||
+          (friendDisplayName(friend) ?? "").toLowerCase().includes(needle)
+      )
+    : friends;
 
   return (
     <section className="mt-4 rounded-lg border border-line bg-surface">
@@ -609,22 +618,44 @@ function FriendsEmailListSection() {
           </p>
 
           <form
-            className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-end"
+            className="mt-4 grid gap-2 sm:grid-cols-[1fr_1fr_1.5fr_auto] sm:items-end"
             onSubmit={(event) => {
               event.preventDefault();
-              if (single.trim()) add.mutate([single]);
+              if (single.email.trim()) add.mutate([single]);
             }}
           >
-            <Field label="Add an address" className="min-w-0 sm:flex-1">
+            <Field label="First name" className="min-w-0">
               <input
-                type="email"
                 className={inputClass}
-                value={single}
-                placeholder="name@example.com"
-                onChange={(event) => setSingle(event.target.value)}
+                value={single.firstName}
+                autoComplete="off"
+                onChange={(event) => setSingle({ ...single, firstName: event.target.value })}
               />
             </Field>
-            <Button type="submit" className="shrink-0" disabled={add.isPending || !single.trim()}>
+            <Field label="Last name" className="min-w-0">
+              <input
+                className={inputClass}
+                value={single.lastName}
+                autoComplete="off"
+                onChange={(event) => setSingle({ ...single, lastName: event.target.value })}
+              />
+            </Field>
+            <Field label="Email" className="min-w-0">
+              <input
+                type="email"
+                required
+                className={inputClass}
+                value={single.email}
+                placeholder="name@example.com"
+                autoComplete="off"
+                onChange={(event) => setSingle({ ...single, email: event.target.value })}
+              />
+            </Field>
+            <Button
+              type="submit"
+              className="shrink-0"
+              disabled={add.isPending || !single.email.trim()}
+            >
               Add
             </Button>
           </form>
@@ -634,13 +665,13 @@ function FriendsEmailListSection() {
               className="mt-4 space-y-2"
               onSubmit={(event) => {
                 event.preventDefault();
-                const emails = splitFriendEmails(bulk);
-                if (emails.length > 0) add.mutate(emails);
+                const entries = parseFriendEmails(bulk);
+                if (entries.length > 0) add.mutate(entries);
               }}
             >
               <Field
                 label="Add many at once"
-                hint="Paste addresses separated by commas, semicolons or new lines. “Name <address>” works too."
+                hint="One person per line: “First, Last, email”, “First Last <email>”, or just the email. Columns pasted from a spreadsheet work too."
               >
                 <textarea
                   className={`${inputClass} min-h-32 font-mono text-sm`}
@@ -694,29 +725,59 @@ function FriendsEmailListSection() {
                   />
                 )}
                 <ul className="divide-y divide-line rounded-md border border-line">
-                  {shown.map((friend) => (
-                    <li
-                      key={friend.id}
-                      className="flex items-center justify-between gap-3 px-3 py-2"
-                    >
-                      <span className="flex min-w-0 flex-wrap items-center gap-2">
-                        <span className="min-w-0 truncate text-ink">{friend.email}</span>
-                        {friend.unsubscribedAt && <Badge>Unsubscribed</Badge>}
-                      </span>
-                      {/* An unsubscribed address stays, as the record that they asked. */}
-                      {!friend.unsubscribedAt && (
-                        <Button
-                          variant="ghost"
-                          className="shrink-0"
-                          aria-label={`Remove ${friend.email}`}
-                          disabled={remove.isPending}
-                          onClick={() => remove.mutate(friend.id)}
-                        >
-                          Remove
-                        </Button>
-                      )}
-                    </li>
-                  ))}
+                  {shown.map((friend) =>
+                    editing === friend.id ? (
+                      <FriendNameEditor
+                        key={friend.id}
+                        friend={friend}
+                        onDone={() => setEditing(null)}
+                        onSaved={refresh}
+                      />
+                    ) : (
+                      <li
+                        key={friend.id}
+                        className="flex items-center justify-between gap-3 px-3 py-2"
+                      >
+                        <span className="min-w-0">
+                          <span className="flex min-w-0 flex-wrap items-center gap-2">
+                            <span className="min-w-0 truncate font-bold text-ink">
+                              {friendDisplayName(friend) ?? friend.email}
+                            </span>
+                            {friend.unsubscribedAt && <Badge>Unsubscribed</Badge>}
+                          </span>
+                          {friendDisplayName(friend) && (
+                            <span className="block truncate text-sm text-ink-muted">
+                              {friend.email}
+                            </span>
+                          )}
+                        </span>
+                        <span className="flex shrink-0 gap-1">
+                          <Button
+                            variant="ghost"
+                            aria-label={`Edit the name for ${friend.email}`}
+                            onClick={() => {
+                              setResult(null);
+                              setError(null);
+                              setEditing(friend.id);
+                            }}
+                          >
+                            Edit
+                          </Button>
+                          {/* An unsubscribed address stays, as the record that they asked. */}
+                          {!friend.unsubscribedAt && (
+                            <Button
+                              variant="ghost"
+                              aria-label={`Remove ${friend.email}`}
+                              disabled={remove.isPending}
+                              onClick={() => remove.mutate(friend.id)}
+                            >
+                              Remove
+                            </Button>
+                          )}
+                        </span>
+                      </li>
+                    )
+                  )}
                   {shown.length === 0 && (
                     <li className="px-3 py-2 text-sm text-ink-muted">No address matches.</li>
                   )}
@@ -727,6 +788,73 @@ function FriendsEmailListSection() {
         </div>
       )}
     </section>
+  );
+}
+
+/** One row of the list, opened to change the name that goes with the address. */
+function FriendNameEditor({
+  friend,
+  onDone,
+  onSaved,
+}: {
+  friend: FriendEmailDto;
+  onDone: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [firstName, setFirstName] = useState(friend.firstName ?? "");
+  const [lastName, setLastName] = useState(friend.lastName ?? "");
+  const save = useMutation({
+    mutationFn: () =>
+      api<FriendEmailDto>(`/organizations/current/friend-emails/${friend.id}`, {
+        method: "PATCH",
+        body: { firstName, lastName },
+      }),
+    onSuccess: async () => {
+      await onSaved();
+      onDone();
+    },
+  });
+
+  return (
+    <li className="px-3 py-3">
+      <form
+        className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
+        onSubmit={(event) => {
+          event.preventDefault();
+          save.mutate();
+        }}
+      >
+        <p className="truncate text-sm text-ink-muted sm:col-span-3">{friend.email}</p>
+        <Field label="First name" className="min-w-0">
+          <input
+            className={inputClass}
+            value={firstName}
+            autoFocus
+            onChange={(event) => setFirstName(event.target.value)}
+          />
+        </Field>
+        <Field label="Last name" className="min-w-0">
+          <input
+            className={inputClass}
+            value={lastName}
+            onChange={(event) => setLastName(event.target.value)}
+          />
+        </Field>
+        <span className="flex gap-2">
+          <Button type="submit" disabled={save.isPending}>
+            {save.isPending ? "Saving…" : "Save"}
+          </Button>
+          <Button variant="ghost" onClick={onDone}>
+            Cancel
+          </Button>
+        </span>
+        {save.error && (
+          <p role="alert" className="font-bold text-primary sm:col-span-3">
+            {save.error.message}
+          </p>
+        )}
+      </form>
+    </li>
   );
 }
 

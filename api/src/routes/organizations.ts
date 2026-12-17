@@ -5,6 +5,7 @@ import { one } from "../db";
 import { audit } from "../audit";
 import {
   friendEmailsAddSchema,
+  friendEmailUpdateSchema,
   normalizeFriendEmail,
   organizationAddressSchema,
   organizationWriteSchema,
@@ -267,6 +268,8 @@ routes.patch("/current", requireRole("ADMIN"), async (c) => {
 interface FriendEmailRow {
   id: string;
   email: string;
+  first_name: string | null;
+  last_name: string | null;
   created_at: Date;
   unsubscribed_at: Date | null;
 }
@@ -275,18 +278,23 @@ function toFriendEmail(row: FriendEmailRow): FriendEmailDto {
   return {
     id: row.id,
     email: row.email,
+    firstName: row.first_name,
+    lastName: row.last_name,
     createdAt: row.created_at.toISOString(),
     unsubscribedAt: row.unsubscribed_at?.toISOString() ?? null,
   };
 }
 
+const FRIEND_EMAIL_COLUMNS =
+  "id, email::text as email, first_name, last_name, created_at, unsubscribed_at";
+
 routes.get("/current/friend-emails", requireRole("ADMIN"), async (c) => {
   const organizationId = requireOrganizationId(c);
   const { rows } = await c.get("db").query<FriendEmailRow>(
-    `select id, email::text as email, created_at, unsubscribed_at
+    `select ${FRIEND_EMAIL_COLUMNS}
        from friend_emails
       where organization_id = $1
-      order by email`,
+      order by lower(last_name) nulls last, lower(first_name) nulls last, email`,
     [organizationId]
   );
   return c.json({ friendEmails: rows.map(toFriendEmail) });
@@ -307,22 +315,40 @@ routes.post("/current/friend-emails", requireRole("ADMIN"), async (c) => {
   const organizationId = requireOrganizationId(c);
   const payload = friendEmailsAddSchema.parse(await c.req.json());
 
+  // The first time an address appears in the batch is the one that counts.
   const invalid: string[] = [];
-  const emails = new Set<string>();
-  for (const entry of payload.emails) {
-    if (entry.trim() === "") continue;
-    const email = normalizeFriendEmail(entry);
-    if (email) emails.add(email);
-    else invalid.push(entry.trim());
+  const people = new Map<string, { firstName: string | null; lastName: string | null }>();
+  for (const entry of payload.friends) {
+    if (entry.email.trim() === "") continue;
+    const email = normalizeFriendEmail(entry.email);
+    if (!email) invalid.push(entry.email.trim());
+    else if (!people.has(email)) {
+      people.set(email, { firstName: entry.firstName, lastName: entry.lastName });
+    }
   }
 
-  const wanted = [...emails];
+  const wanted = [...people.keys()];
+  const firstNames = wanted.map((email) => people.get(email)!.firstName);
+  const lastNames = wanted.map((email) => people.get(email)!.lastName);
   const { rows: inserted } = await db.query<{ email: string }>(
-    `insert into friend_emails (organization_id, email, added_by_person_id)
-     select $1, e, $3 from unnest($2::text[]) as e
+    `insert into friend_emails (organization_id, email, first_name, last_name, added_by_person_id)
+     select $1, e, f, l, $5
+       from unnest($2::text[], $3::text[], $4::text[]) as t (e, f, l)
      on conflict (organization_id, email) do nothing
      returning email::text as email`,
-    [organizationId, wanted, caller.personId]
+    [organizationId, wanted, firstNames, lastNames, caller.personId]
+  );
+  // An address already on the list keeps any name it has -- perhaps corrected
+  // by hand -- but one it lacks is filled in from the batch.
+  await db.query(
+    `update friend_emails f
+        set first_name = coalesce(f.first_name, t.f),
+            last_name  = coalesce(f.last_name, t.l)
+       from unnest($2::text[], $3::text[], $4::text[]) as t (e, f, l)
+      where f.organization_id = $1
+        and f.email = t.e::citext
+        and ((f.first_name is null and t.f is not null) or (f.last_name is null and t.l is not null))`,
+    [organizationId, wanted, firstNames, lastNames]
   );
   const added = new Set(inserted.map((row) => row.email));
   const { rows: existing } = await db.query<{ email: string; unsubscribed: boolean }>(
@@ -348,6 +374,43 @@ routes.post("/current/friend-emails", requireRole("ADMIN"), async (c) => {
     });
   }
   return c.json(result);
+});
+
+/**
+ * Changes the name on an address. The address itself is not editable: a
+ * different address is a different person, removed and added.
+ */
+routes.patch("/current/friend-emails/:id", requireRole("ADMIN"), async (c) => {
+  const caller = c.get("caller");
+  const db = c.get("db");
+  const organizationId = requireOrganizationId(c);
+  const id = uuidSchema.parse(c.req.param("id"));
+  const payload = friendEmailUpdateSchema.parse(await c.req.json());
+
+  const before = await one<{ first_name: string | null; last_name: string | null }>(
+    db,
+    `select first_name, last_name from friend_emails where id = $1 and organization_id = $2`,
+    [id, organizationId]
+  );
+  if (!before) throw new HTTPException(404, { message: "That address is not on the list" });
+  const updated = await one<FriendEmailRow>(
+    db,
+    `update friend_emails set first_name = $3, last_name = $4
+      where id = $1 and organization_id = $2
+      returning ${FRIEND_EMAIL_COLUMNS}`,
+    [id, organizationId, payload.firstName, payload.lastName]
+  );
+  if (!updated) throw new HTTPException(404, { message: "That address is not on the list" });
+
+  if (before.first_name !== updated.first_name || before.last_name !== updated.last_name) {
+    await audit(db, caller, {
+      action: "organization.updateFriendEmail",
+      entityType: "organization",
+      entityId: organizationId,
+      changes: { email: updated.email, firstName: updated.first_name, lastName: updated.last_name },
+    });
+  }
+  return c.json(toFriendEmail(updated));
 });
 
 routes.delete("/current/friend-emails/:id", requireRole("ADMIN"), async (c) => {
