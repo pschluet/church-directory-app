@@ -429,6 +429,31 @@ describe.skipIf(!hasDb)("Friends email list", () => {
       expect((await runSender()).sent).toEqual([]);
     });
 
+    it("drops the choice when the list is empty", async () => {
+      await db().query("update friend_emails set unsubscribed_at = now()");
+      const { body } = await as(reviewer).call("POST", "/api/prayer-requests", {
+        title: "For the parish",
+        body: "Advent.",
+        sendToFriends: true,
+      });
+      expect(body.sendToFriends).toBe(false);
+      expect((await runSender(0)).sent).toEqual([]);
+    });
+
+    it("clears the choice when the list empties before approval", async () => {
+      const { body } = await as(member).call("POST", "/api/prayer-requests", {
+        title: "For my mother",
+        body: "Surgery Thursday.",
+        sendToFriends: true,
+      });
+      expect(body.sendToFriends).toBe(true);
+      await db().query("update friend_emails set unsubscribed_at = now()");
+      const approved = await as(reviewer).call("POST", `/api/prayer-requests/${body.id}/approve`);
+      expect(approved.body.sendToFriends).toBe(false);
+      const { rows } = await db().query("select 1 from friend_email_sends");
+      expect(rows).toHaveLength(0);
+    });
+
     it("sends a reviewer's own request straight away", async () => {
       await as(reviewer).call("POST", "/api/prayer-requests", {
         title: "For the parish",

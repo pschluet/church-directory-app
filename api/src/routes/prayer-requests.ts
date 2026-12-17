@@ -29,7 +29,7 @@ import {
   type PrayerRequestDto,
   type PrayerRequestsLiveDto,
 } from "../types";
-import { queueFriendEmail } from "../services/friend-email";
+import { hasSubscribedFriends, queueFriendEmail } from "../services/friend-email";
 
 /**
  * Prayer requests: writing one, reviewing one, and reading the page.
@@ -229,6 +229,9 @@ routes.post("/", async (c) => {
    * in anyone's review queue.
    */
   const postDirectly = caller.canApprovePrayerRequests;
+  // A checkbox ticked against a list that has since emptied is dropped rather
+  // than refused: the request itself is what matters, and nothing could be sent.
+  const sendToFriends = payload.sendToFriends && (await hasSubscribedFriends(db, organizationId));
   let notified: string[] = [];
 
   const created = await db.transaction(async (tx) => {
@@ -244,14 +247,7 @@ routes.post("/", async (c) => {
                case when $5 then $2::uuid end,
                $6)
        returning id`,
-      [
-        organizationId,
-        caller.personId,
-        payload.title,
-        payload.body,
-        postDirectly,
-        payload.sendToFriends,
-      ]
+      [organizationId, caller.personId, payload.title, payload.body, postDirectly, sendToFriends]
     );
     const id = row!.id;
 
@@ -282,7 +278,7 @@ routes.post("/", async (c) => {
         organizationId,
         actingPersonId: caller.personId,
       });
-      if (payload.sendToFriends) {
+      if (sendToFriends) {
         await queueFriendEmail(tx, {
           organizationId,
           prayerRequestId: id,
@@ -310,7 +306,7 @@ routes.post("/", async (c) => {
     changes: {
       title: payload.title,
       images: payload.images.length,
-      ...(payload.sendToFriends ? { sendToFriends: true } : {}),
+      ...(sendToFriends ? { sendToFriends: true } : {}),
     },
   });
 
@@ -377,11 +373,17 @@ routes.post("/:id/:decision{approve|reject}", requireRole("PRAYER_REQUEST_ADMIN"
       // The author asked for it to reach the Friends list too; it is posted
       // now, so now is when it goes. Never while it was still pending.
       if (request.send_to_friends) {
-        await queueFriendEmail(tx, {
-          organizationId,
-          prayerRequestId: id,
-          createdByPersonId: request.author_person_id,
-        });
+        if (await hasSubscribedFriends(tx, organizationId)) {
+          await queueFriendEmail(tx, {
+            organizationId,
+            prayerRequestId: id,
+            createdByPersonId: request.author_person_id,
+          });
+        } else {
+          // The list emptied while it waited for review: say so on the card
+          // rather than claim it was shared with nobody.
+          await tx.query("update prayer_requests set send_to_friends = false where id = $1", [id]);
+        }
       }
     }
   });

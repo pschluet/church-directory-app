@@ -30,6 +30,18 @@ const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 /** Sends per second -- the same pace as notification emails, which share SES's quota. */
 const SENDS_PER_SECOND = 10;
 
+/** Whether the church has anybody on its Friends list who has not unsubscribed. */
+export async function hasSubscribedFriends(q: Queryable, organizationId: string): Promise<boolean> {
+  const row = await one<{ any: boolean }>(
+    q,
+    `select exists (
+       select 1 from friend_emails where organization_id = $1 and unsubscribed_at is null
+     ) as any`,
+    [organizationId]
+  );
+  return row?.any === true;
+}
+
 /**
  * May this caller send to the list right now? Parish administrators only --
  * the list is theirs to keep -- and only when there is somebody on it, so a
@@ -45,13 +57,7 @@ export async function assertCanSendToFriends(
       message: "Only an administrator can send to the Friends list",
     });
   }
-  const row = await one<{ count: number }>(
-    q,
-    `select count(*)::int as count from friend_emails
-      where organization_id = $1 and unsubscribed_at is null`,
-    [organizationId]
-  );
-  if (!row || row.count === 0) {
+  if (!(await hasSubscribedFriends(q, organizationId))) {
     throw new HTTPException(409, { message: "The Friends email list is empty" });
   }
 }

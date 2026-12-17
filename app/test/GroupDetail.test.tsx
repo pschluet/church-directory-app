@@ -72,6 +72,7 @@ vi.mock("../src/components/EmojiPickerPanel", () => ({
 }));
 
 const adminState = { isAdmin: false, friendsListCount: 0 };
+const reloadMe = vi.fn(async () => undefined);
 
 vi.mock("../src/context/MeContext", () => ({
   useMe: () => ({
@@ -81,6 +82,7 @@ vi.mock("../src/context/MeContext", () => ({
     } as unknown as MeDto,
     isAdmin: adminState.isAdmin,
     friendsListCount: adminState.friendsListCount,
+    reload: reloadMe,
     organizationId: "org-1",
     maps: null,
   }),
@@ -679,6 +681,23 @@ describe("GroupDetail", () => {
       renderPage();
       await openPlus();
       expect(screen.queryByRole("menuitem", { name: /Friends list/ })).toBeNull();
+    });
+
+    it("checks the list again when an administrator opens the group", async () => {
+      adminState.isAdmin = true;
+      reloadMe.mockClear();
+      stub();
+      renderPage();
+      await screen.findByRole("button", { name: "Add to this message" });
+      expect(reloadMe).toHaveBeenCalled();
+    });
+
+    it("does not check the list for a member", async () => {
+      reloadMe.mockClear();
+      stub();
+      renderPage();
+      await screen.findByRole("button", { name: "Add to this message" });
+      expect(reloadMe).not.toHaveBeenCalled();
     });
 
     it("lets an administrator send a words-only message to the list", async () => {

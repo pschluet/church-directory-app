@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   PRAYER_REQUEST_BODY_MAX,
@@ -686,6 +686,15 @@ function ComposeModal({
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const picker = useAttachmentPicker();
+  /*
+   * The count rides on /me, which is read once and kept for a while; another
+   * admin may have emptied the list since. Ask again on opening so the
+   * checkbox is only offered while there is somebody to send to.
+   */
+  const { reload } = useMe();
+  useEffect(() => {
+    void reload().catch(() => undefined);
+  }, [reload]);
 
   async function submit(): Promise<void> {
     setError(null);

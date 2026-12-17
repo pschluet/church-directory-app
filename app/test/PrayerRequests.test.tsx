@@ -24,6 +24,7 @@ const meState = {
   canApprove: false,
   friendsListCount: 0,
 };
+const reloadMe = vi.fn(async () => undefined);
 
 vi.mock("../src/context/MeContext", () => ({
   useMe: () => ({
@@ -36,6 +37,7 @@ vi.mock("../src/context/MeContext", () => ({
     canApprovePrayerRequests: meState.canApprove,
     organizationId: "org-1",
     friendsListCount: meState.friendsListCount,
+    reload: reloadMe,
   }),
 }));
 
@@ -452,6 +454,14 @@ describe("PrayerRequests", () => {
           },
         })
       );
+    });
+
+    it("checks the Friends list again when the form opens", async () => {
+      stubFeed([]);
+      renderWithProviders(<PrayerRequests />);
+      reloadMe.mockClear();
+      await userEvent.click(await screen.findByRole("button", { name: "Ask for prayers" }));
+      expect(reloadMe).toHaveBeenCalledTimes(1);
     });
 
     it("offers no Friends list option while the list is empty", async () => {

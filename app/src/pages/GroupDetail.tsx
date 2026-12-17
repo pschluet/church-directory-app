@@ -3173,10 +3173,18 @@ export function ChatComposer({
    * words only -- no photos, files, events, polls or sign-ups -- because none
    * of those survive being emailed to somebody who cannot open the app.
    */
-  const { isAdmin, friendsListCount } = useMe();
+  const { isAdmin, friendsListCount, reload: reloadMe } = useMe();
   const canSendToFriends = isAdmin && !parentPostId && (friendsListCount ?? 0) > 0;
   const [toFriends, setToFriends] = useState(false);
   const sendingToFriends = toFriends && canSendToFriends && !editing;
+  /*
+   * The list's size comes from /me, read once and kept for a while; refresh it
+   * when an admin opens a group so the + menu never offers an emptied list.
+   */
+  const offersFriends = isAdmin && !parentPostId;
+  useEffect(() => {
+    if (offersFriends) void reloadMe().catch(() => undefined);
+  }, [offersFriends, reloadMe]);
   const mentionable = useMentionable(members);
   const mentionableGroups = useMentionableGroups();
   // The names of the groups a message being edited # mentions, for the box.
