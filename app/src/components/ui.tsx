@@ -763,29 +763,55 @@ export function MenuButton({
 /** The focusable entries in an open menu, in document order. */
 function items(panel: HTMLElement | null): HTMLElement[] {
   if (!panel) return [];
-  return Array.from(panel.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])'));
+  return Array.from(
+    panel.querySelectorAll<HTMLElement>(
+      '[role="menuitem"]:not([disabled]), [role="menuitemcheckbox"]:not([disabled])'
+    )
+  );
 }
 
 export function MenuItem({
   onSelect,
   danger = false,
+  checked,
   children,
 }: {
   onSelect: () => void;
   /** For an entry that takes something away -- removing, leaving, deleting. */
   danger?: boolean;
+  /**
+   * Set (true or false) for an entry that toggles something on and off: it
+   * becomes a `menuitemcheckbox` and shows a tick while on.
+   */
+  checked?: boolean;
   children: ReactNode;
 }) {
+  const className = `w-full px-4 py-2.5 text-left transition hover:bg-surface-muted focus-visible:bg-surface-muted ${
+    danger ? "text-primary" : "text-ink"
+  }`;
+  if (checked === undefined) {
+    return (
+      <button type="button" role="menuitem" onClick={onSelect} className={`block ${className}`}>
+        {children}
+      </button>
+    );
+  }
   return (
     <button
       type="button"
-      role="menuitem"
+      role="menuitemcheckbox"
+      aria-checked={checked}
       onClick={onSelect}
-      className={`block w-full px-4 py-2.5 text-left transition hover:bg-surface-muted focus-visible:bg-surface-muted ${
-        danger ? "text-primary" : "text-ink"
-      }`}
+      className={`flex items-center gap-2 ${className}`}
     >
-      {children}
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 20 20"
+        className={`h-4 w-4 shrink-0 fill-none stroke-current stroke-2 ${checked ? "" : "invisible"}`}
+      >
+        <path d="M4 10.5l4 4 8-9" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      <span className="min-w-0 flex-1">{children}</span>
     </button>
   );
 }

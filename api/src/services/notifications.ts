@@ -1,7 +1,7 @@
 import type { Queryable } from "../db";
 import { PRAYER_REQUEST_WINDOW } from "./prayer-requests";
 import {
-  rolesAtLeast,
+  rolesGranting,
   type NotificationDto,
   type NotificationType,
   type NotificationsSeen,
@@ -363,7 +363,7 @@ export async function totalUnreadCounts(
  * Who is told that a request is waiting to be reviewed.
  *
  * Every reviewer in the parish, which is where the role floor gets asked in
- * SQL. The list comes from `rolesAtLeast` rather than being written out here,
+ * SQL. The list comes from `rolesGranting` rather than being written out here,
  * so `ROLE_RANK` stays the only definition of the hierarchy -- a role list in a
  * WHERE clause is a second copy of it somewhere nobody will notice it drifting.
  *
@@ -389,14 +389,14 @@ export async function fanOutPrayerRequestForReview(
        left join notification_preferences p on p.app_user_id = u.id
       where u.organization_id = $2
         and u.status = 'ACTIVE'
-        and u.role = any($3::text[])
+        and u.roles && $3::text[]
         -- Its own switch, not prayer_requests: being told a request was posted
         -- and being told one needs your approval are different things, and an
         -- approver may want either without the other.
         and coalesce(p.prayer_request_reviews, true)
      on conflict do nothing
      returning app_user_id`,
-    [options.prayerRequestId, options.organizationId, rolesAtLeast("PRAYER_REQUEST_ADMIN")]
+    [options.prayerRequestId, options.organizationId, rolesGranting("PRAYER_REQUEST_ADMIN")]
   );
   return rows.map((row) => row.app_user_id);
 }
@@ -455,11 +455,11 @@ export async function fanOutDirectoryRequest(
        left join notification_preferences p on p.app_user_id = u.id
       where u.organization_id = $2
         and u.status = 'ACTIVE'
-        and u.role = any($3::text[])
+        and u.roles && $3::text[]
         and coalesce(p.directory_requests, true)
      on conflict do nothing
      returning app_user_id`,
-    [options.directoryRequestId, options.organizationId, rolesAtLeast("ADMIN")]
+    [options.directoryRequestId, options.organizationId, rolesGranting("ADMIN")]
   );
   return rows.map((row) => row.app_user_id);
 }

@@ -42,7 +42,7 @@ function buildMe(overrides: {
     appUser: {
       id: "user-1",
       email: "paul@example.com",
-      role: "SUPER_ADMIN",
+      roles: ["SUPER_ADMIN"],
       status: "ACTIVE",
       organizationId: overrides.homeOrganizationId ?? null,
       organizationName: null,

@@ -407,6 +407,11 @@ function Value({ value, field }: { value: unknown; field: string }) {
    * the only thing that payload means. An empty array gets its own word --
    * distinct from "not set" above, because an empty list was still set.
    */
+  // An account's roles are a set, not a running order: one line, by name.
+  if (field === "roles" && Array.isArray(value) && value.every((v) => typeof v === "string")) {
+    return <>{value.map((role) => roleLabel(role)).join(", ")}</>;
+  }
+
   if (Array.isArray(value)) {
     if (value.length === 0) {
       return (

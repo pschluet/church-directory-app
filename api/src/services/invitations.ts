@@ -16,7 +16,7 @@ import { assertCanGrantRole } from "./access";
  * administrator did not have to type out.
  *
  * `organizationId` is already resolved by the caller: this checks that it
- * exists and that the caller may grant `role` in it, but does not choose it.
+ * exists and that the caller may grant `roles` in it, but does not choose it.
  */
 export async function inviteAccount(
   db: Queryable,
@@ -25,16 +25,16 @@ export async function inviteAccount(
     email: string;
     firstName: string;
     lastName: string | null;
-    role: Role;
+    roles: Role[];
     organizationId: string | null;
     familyId: string | null;
   }
 ): Promise<{ userId: string; personId: string | null }> {
-  const { email, firstName, lastName, role, organizationId, familyId } = invite;
+  const { email, firstName, lastName, roles, organizationId, familyId } = invite;
 
-  assertCanGrantRole(caller, role, organizationId);
+  assertCanGrantRole(caller, roles, organizationId);
 
-  if (role !== "SUPER_ADMIN" && !organizationId) {
+  if (!roles.includes("SUPER_ADMIN") && !organizationId) {
     throw new HTTPException(400, { message: "Choose an organization for this person" });
   }
   let organizationName: string | null = null;
@@ -71,10 +71,10 @@ export async function inviteAccount(
   const created = await db.transaction(async (tx) => {
     const user = await one<{ id: string }>(
       tx,
-      `insert into app_users (cognito_sub, email, role, organization_id, status)
+      `insert into app_users (cognito_sub, email, roles, organization_id, status)
        values ($1, $2, $3, $4, 'INVITED')
        returning id`,
-      [sub, email, role, organizationId]
+      [sub, email, roles, organizationId]
     );
     if (!user) throw new HTTPException(500, { message: "Could not create that account" });
 
@@ -98,7 +98,7 @@ export async function inviteAccount(
     action: "user.invite",
     entityType: "appUser",
     entityId: created.userId,
-    changes: { email, role, organizationId },
+    changes: { email, roles, organizationId },
   });
 
   // After the account exists, not before: a failed send leaves someone who can

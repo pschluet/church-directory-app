@@ -43,18 +43,19 @@ export async function hasSubscribedFriends(q: Queryable, organizationId: string)
 }
 
 /**
- * May this caller send to the list right now? Parish administrators only --
- * the list is theirs to keep -- and only when there is somebody on it, so a
- * message is never marked as sent to an empty list.
+ * May this caller send to the list right now? Parish administrators and
+ * Friends list senders only -- keeping the list itself stays with the
+ * administrators -- and only when there is somebody on it, so a message is
+ * never marked as sent to an empty list.
  */
 export async function assertCanSendToFriends(
   q: Queryable,
   caller: Caller,
   organizationId: string
 ): Promise<void> {
-  if (!caller.isAdmin) {
+  if (!caller.canSendToFriends) {
     throw new HTTPException(403, {
-      message: "Only an administrator can send to the Friends list",
+      message: "Only an administrator or a Friends list sender can send to the Friends list",
     });
   }
   if (!(await hasSubscribedFriends(q, organizationId))) {

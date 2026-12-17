@@ -49,7 +49,7 @@ const switchOrganization = vi.fn();
 vi.mock("../src/context/MeContext", () => ({
   useMe: () => ({
     me: {
-      appUser: { email: "paul@example.com", role: meState.role },
+      appUser: { email: "paul@example.com", roles: [meState.role] },
       organization: { id: "org-1", name: "All Saints" },
       availableOrganizations: meState.availableOrganizations,
     } as unknown as MeDto,

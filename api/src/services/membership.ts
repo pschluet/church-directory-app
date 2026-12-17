@@ -43,7 +43,7 @@ export async function cancelPendingJoinRequests(
 
 interface AccountRow {
   id: string;
-  role: string;
+  roles: string[];
   organization_id: string | null;
   person_id: string | null;
   person_organization_id: string | null;
@@ -77,7 +77,7 @@ export async function setAccountOrganization(
     const account = await one<AccountRow>(
       tx,
       `select u.id,
-              u.role,
+              u.roles,
               u.organization_id,
               u.email::text as email,
               p.id as person_id,

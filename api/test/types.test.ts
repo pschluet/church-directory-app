@@ -9,7 +9,9 @@ import {
   isLeapYear,
   isRealDate,
   normalizePhone,
-  rolesAtLeast,
+  rolesGranting,
+  rolesSchema,
+  isValidRoleSet,
   specialDateWriteSchema,
   personWriteSchema,
   organizationWriteSchema,
@@ -19,21 +21,42 @@ import {
 
 describe("hasRole", () => {
   it("treats every role as a floor rather than an exact match", () => {
-    expect(hasRole("SUPER_ADMIN", "ADMIN")).toBe(true);
-    expect(hasRole("ADMIN", "USER")).toBe(true);
-    expect(hasRole("USER", "ADMIN")).toBe(false);
+    expect(hasRole(["SUPER_ADMIN"], "ADMIN")).toBe(true);
+    expect(hasRole(["ADMIN"], "USER")).toBe(true);
+    expect(hasRole(["USER"], "ADMIN")).toBe(false);
   });
 
   it("puts PRAYER_REQUEST_ADMIN above USER and below ADMIN", () => {
-    expect(hasRole("PRAYER_REQUEST_ADMIN", "USER")).toBe(true);
-    expect(hasRole("PRAYER_REQUEST_ADMIN", "PRAYER_REQUEST_ADMIN")).toBe(true);
-    expect(hasRole("PRAYER_REQUEST_ADMIN", "ADMIN")).toBe(false);
-    expect(hasRole("USER", "PRAYER_REQUEST_ADMIN")).toBe(false);
+    expect(hasRole(["PRAYER_REQUEST_ADMIN"], "USER")).toBe(true);
+    expect(hasRole(["PRAYER_REQUEST_ADMIN"], "PRAYER_REQUEST_ADMIN")).toBe(true);
+    expect(hasRole(["PRAYER_REQUEST_ADMIN"], "ADMIN")).toBe(false);
+    expect(hasRole(["USER"], "PRAYER_REQUEST_ADMIN")).toBe(false);
   });
 
-  it("lets both kinds of administrator approve prayer requests", () => {
-    expect(hasRole("ADMIN", "PRAYER_REQUEST_ADMIN")).toBe(true);
-    expect(hasRole("SUPER_ADMIN", "PRAYER_REQUEST_ADMIN")).toBe(true);
+  it("puts FRIEND_LIST_SENDER above USER and below ADMIN", () => {
+    expect(hasRole(["FRIEND_LIST_SENDER"], "USER")).toBe(true);
+    expect(hasRole(["FRIEND_LIST_SENDER"], "FRIEND_LIST_SENDER")).toBe(true);
+    expect(hasRole(["FRIEND_LIST_SENDER"], "ADMIN")).toBe(false);
+    expect(hasRole(["USER"], "FRIEND_LIST_SENDER")).toBe(false);
+  });
+
+  it("does not let one middle-rung role stand in for the other", () => {
+    expect(hasRole(["FRIEND_LIST_SENDER"], "PRAYER_REQUEST_ADMIN")).toBe(false);
+    expect(hasRole(["PRAYER_REQUEST_ADMIN"], "FRIEND_LIST_SENDER")).toBe(false);
+  });
+
+  it("grants both middle-rung privileges to someone holding both roles", () => {
+    const both = ["PRAYER_REQUEST_ADMIN", "FRIEND_LIST_SENDER"] as const;
+    expect(hasRole(both, "PRAYER_REQUEST_ADMIN")).toBe(true);
+    expect(hasRole(both, "FRIEND_LIST_SENDER")).toBe(true);
+    expect(hasRole(both, "ADMIN")).toBe(false);
+  });
+
+  it("lets both kinds of administrator approve prayer requests and send to friends", () => {
+    for (const admin of ["ADMIN", "SUPER_ADMIN"] as const) {
+      expect(hasRole([admin], "PRAYER_REQUEST_ADMIN")).toBe(true);
+      expect(hasRole([admin], "FRIEND_LIST_SENDER")).toBe(true);
+    }
   });
 
   it("ranks every role, so no role can silently fall out of the ladder", () => {
@@ -41,41 +64,73 @@ describe("hasRole", () => {
     // comparison against it would quietly be false -- i.e. fail open on the
     // floor checks and closed on the grants. Assert the whole enum is covered.
     for (const role of ROLES) {
-      expect(hasRole(role, "USER")).toBe(true);
+      expect(hasRole([role], "USER")).toBe(true);
     }
   });
 });
 
-describe("rolesAtLeast", () => {
+describe("isValidRoleSet", () => {
+  it("accepts any single role", () => {
+    for (const role of ROLES) expect(isValidRoleSet([role])).toBe(true);
+  });
+
+  it("accepts the prayer request admin and Friends list sender pair", () => {
+    expect(isValidRoleSet(["PRAYER_REQUEST_ADMIN", "FRIEND_LIST_SENDER"])).toBe(true);
+    expect(isValidRoleSet(["FRIEND_LIST_SENDER", "PRAYER_REQUEST_ADMIN"])).toBe(true);
+  });
+
+  it("refuses roles on different rungs together", () => {
+    expect(isValidRoleSet(["USER", "FRIEND_LIST_SENDER"])).toBe(false);
+    expect(isValidRoleSet(["ADMIN", "PRAYER_REQUEST_ADMIN"])).toBe(false);
+    expect(isValidRoleSet(["ADMIN", "SUPER_ADMIN"])).toBe(false);
+  });
+
+  it("refuses an empty set and repeats", () => {
+    expect(isValidRoleSet([])).toBe(false);
+    expect(isValidRoleSet(["FRIEND_LIST_SENDER", "FRIEND_LIST_SENDER"])).toBe(false);
+  });
+
+  it("is what rolesSchema enforces, in a stable order", () => {
+    expect(rolesSchema.parse(["FRIEND_LIST_SENDER", "PRAYER_REQUEST_ADMIN"])).toEqual([
+      "PRAYER_REQUEST_ADMIN",
+      "FRIEND_LIST_SENDER",
+    ]);
+    expect(rolesSchema.safeParse(["USER", "ADMIN"]).success).toBe(false);
+    expect(rolesSchema.safeParse([]).success).toBe(false);
+  });
+});
+
+describe("rolesGranting", () => {
   /*
-   * This is what the review fan-out passes to `role = any($3::text[])`. It is
+   * This is what the review fan-out passes to `roles && $3::text[]`. It is
    * derived from ROLE_RANK rather than written out in SQL precisely so the two
    * cannot drift -- these cases are the guard on that.
    */
   it("returns every role that may review a prayer request", () => {
-    expect(new Set(rolesAtLeast("PRAYER_REQUEST_ADMIN"))).toEqual(
+    expect(new Set(rolesGranting("PRAYER_REQUEST_ADMIN"))).toEqual(
       new Set(["PRAYER_REQUEST_ADMIN", "ADMIN", "SUPER_ADMIN"])
     );
   });
 
-  it("excludes a plain member", () => {
-    expect(rolesAtLeast("PRAYER_REQUEST_ADMIN")).not.toContain("USER");
+  it("excludes a plain member and the other middle-rung role", () => {
+    expect(rolesGranting("PRAYER_REQUEST_ADMIN")).not.toContain("USER");
+    expect(rolesGranting("PRAYER_REQUEST_ADMIN")).not.toContain("FRIEND_LIST_SENDER");
   });
 
   it("agrees with hasRole for every role and every floor", () => {
     // The property that matters: the list is exactly the roles hasRole admits,
     // so an SQL recipient set built from it matches what requireRole allows.
     for (const floor of ROLES) {
-      const allowed = rolesAtLeast(floor);
+      const allowed = rolesGranting(floor);
       for (const role of ROLES) {
-        expect(allowed.includes(role)).toBe(hasRole(role, floor));
+        expect(allowed.includes(role)).toBe(hasRole([role], floor));
       }
     }
   });
 
   it("returns everything for the lowest floor and one role for the highest", () => {
-    expect(rolesAtLeast("USER")).toHaveLength(ROLES.length);
-    expect(rolesAtLeast("SUPER_ADMIN")).toEqual(["SUPER_ADMIN"]);
+    expect(rolesGranting("USER")).toHaveLength(ROLES.length);
+    expect(rolesGranting("SUPER_ADMIN")).toEqual(["SUPER_ADMIN"]);
   });
 });
 

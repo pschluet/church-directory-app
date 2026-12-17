@@ -33,7 +33,8 @@ export interface Claims {
 export interface Caller {
   appUserId: string;
   email: string;
-  role: Role;
+  /** One role, or the middle-rung pair -- see `isValidRoleSet` in types.ts. */
+  roles: Role[];
   status: UserStatus;
   /** The organization this account belongs to; null only for super admins. */
   homeOrganizationId: string | null;
@@ -50,6 +51,8 @@ export interface Caller {
   isAdmin: boolean;
   /** True for PRAYER_REQUEST_ADMIN and everything above it. */
   canApprovePrayerRequests: boolean;
+  /** True for FRIEND_LIST_SENDER and everything above it. */
+  canSendToFriends: boolean;
   /** When this account last called the API, to within `LAST_SEEN_THROTTLE_MS`. */
   lastSeenAt: string | null;
 }
@@ -84,7 +87,7 @@ interface AppUserRow {
   id: string;
   cognito_sub: string | null;
   email: string;
-  role: Role;
+  roles: Role[];
   status: UserStatus;
   organization_id: string | null;
   person_id: string | null;
@@ -96,7 +99,7 @@ const SELECT_APP_USER = `
   select u.id,
          u.cognito_sub,
          u.email::text as email,
-         u.role,
+         u.roles,
          u.status,
          u.organization_id,
          u.last_seen_at,
@@ -229,7 +232,7 @@ async function resolveOrganizationId(
   c: Context,
   user: AppUserRow
 ): Promise<string | null> {
-  if (user.role !== "SUPER_ADMIN") return user.organization_id;
+  if (!user.roles.includes("SUPER_ADMIN")) return user.organization_id;
 
   const requested = c.req.query("orgId") ?? c.req.header("x-org-id") ?? null;
   if (!requested) return user.organization_id;
@@ -267,15 +270,16 @@ export function authMiddleware(queryable: Queryable = db): MiddlewareHandler<App
     c.set("caller", {
       appUserId: user.id,
       email: user.email,
-      role: user.role,
+      roles: user.roles,
       status: user.status,
       homeOrganizationId: user.organization_id,
       personId: user.person_id,
       familyId: user.family_id,
       organizationId,
-      isSuperAdmin: user.role === "SUPER_ADMIN",
-      isAdmin: user.role === "SUPER_ADMIN" || user.role === "ADMIN",
-      canApprovePrayerRequests: hasRole(user.role, "PRAYER_REQUEST_ADMIN"),
+      isSuperAdmin: user.roles.includes("SUPER_ADMIN"),
+      isAdmin: hasRole(user.roles, "ADMIN"),
+      canApprovePrayerRequests: hasRole(user.roles, "PRAYER_REQUEST_ADMIN"),
+      canSendToFriends: hasRole(user.roles, "FRIEND_LIST_SENDER"),
       lastSeenAt: user.last_seen_at?.toISOString() ?? null,
     });
 
@@ -288,10 +292,11 @@ export function requireRole(...roles: Role[]): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const caller = c.get("caller");
     // A floor, not an exact match: a super admin can do anything an admin can,
-    // and an admin anything a user can. The hierarchy itself lives in
+    // and an admin anything a user can. (Roles on the same rung -- prayer
+    // request admin, Friends list sender -- do not imply each other.) The hierarchy itself lives in
     // `hasRole` (types.ts) so the SPA's guards agree with this one by
     // construction rather than by a second copy of the same ladder.
-    const allowed = roles.some((role) => hasRole(caller.role, role));
+    const allowed = roles.some((role) => hasRole(caller.roles, role));
     if (!allowed) throw new HTTPException(403, { message: "Not allowed" });
     await next();
   };

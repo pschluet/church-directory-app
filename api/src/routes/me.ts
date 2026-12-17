@@ -28,7 +28,7 @@ import {
 /**
  * Everything the SPA needs on boot: who you are, what you may do, the
  * organization you are acting in, and -- for a super admin -- the list you may
- * switch between. The SPA reads role from here rather than from the token,
+ * switch between. The SPA reads roles from here rather than from the token,
  * because role lives in Postgres.
  */
 const routes = new Hono<AppEnv>();
@@ -102,7 +102,7 @@ async function loadMe(db: AppEnv["Variables"]["db"], caller: Caller): Promise<Me
     appUser: {
       id: caller.appUserId,
       email: caller.email,
-      role: caller.role,
+      roles: caller.roles,
       status: caller.status,
       organizationId: caller.homeOrganizationId,
       organizationName: homeName,

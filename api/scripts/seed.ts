@@ -7,7 +7,7 @@
  * Safe to re-run: it clears the tables first. Never point this at production.
  */
 import { Pool } from "pg";
-import type { SpecialDateRule } from "../src/types";
+import type { Role, SpecialDateRule } from "../src/types";
 
 const DB_NAME = process.env.DB_NAME ?? "directory";
 const SUPER_ADMIN_EMAIL = process.env.SUPER_ADMIN_EMAIL ?? "paul@paulschlueter.com";
@@ -54,8 +54,8 @@ async function main(): Promise<void> {
   // The bootstrap super admin, matching V3__bootstrap_super_admin.sql. Left
   // with no cognito_sub so the bind-by-email path is exercised on first sign-in.
   await pool.query(
-    `insert into app_users (email, role, organization_id, status)
-     values ($1, 'SUPER_ADMIN', null, 'INVITED')`,
+    `insert into app_users (email, roles, organization_id, status)
+     values ($1, array['SUPER_ADMIN'], null, 'INVITED')`,
     [SUPER_ADMIN_EMAIL]
   );
 
@@ -76,7 +76,7 @@ async function main(): Promise<void> {
   async function addUser(options: {
     organizationId: string;
     email: string;
-    role: "SUPER_ADMIN" | "ADMIN" | "USER";
+    roles: Role[];
     firstName: string;
     lastName: string;
     familyName?: string;
@@ -86,9 +86,9 @@ async function main(): Promise<void> {
     occupation?: string;
   }): Promise<string> {
     const { rows: userRows } = await pool.query<{ id: string }>(
-      `insert into app_users (cognito_sub, email, role, organization_id, status)
+      `insert into app_users (cognito_sub, email, roles, organization_id, status)
        values ($1, $2, $3, $4, 'ACTIVE') returning id`,
-      [`dev-${options.email}`, options.email, options.role, options.organizationId]
+      [`dev-${options.email}`, options.email, options.roles, options.organizationId]
     );
     const [line1, city, state, postal] = options.address ?? ["", "", "", ""];
     const { rows } = await pool.query<{ id: string }>(
@@ -118,7 +118,7 @@ async function main(): Promise<void> {
   const paul = await addUser({
     organizationId: allSaints,
     email: "paul@example.com",
-    role: "ADMIN",
+    roles: ["ADMIN"],
     firstName: "Paul",
     lastName: "Schlueter",
     familyName: "Schlueter",
@@ -131,7 +131,7 @@ async function main(): Promise<void> {
   const maria = await addUser({
     organizationId: allSaints,
     email: "maria@example.com",
-    role: "USER",
+    roles: ["USER"],
     firstName: "Maria",
     lastName: "Schlueter",
     familyName: "Schlueter",
@@ -143,7 +143,7 @@ async function main(): Promise<void> {
   const boris = await addUser({
     organizationId: allSaints,
     email: "boris@example.com",
-    role: "USER",
+    roles: ["USER"],
     firstName: "Boris",
     lastName: "Popov",
     familyName: "Popov",
@@ -155,7 +155,8 @@ async function main(): Promise<void> {
   await addUser({
     organizationId: allSaints,
     email: "layla@example.com",
-    role: "USER",
+    // Both middle-rung roles at once, so the multi-role case is there to look at.
+    roles: ["PRAYER_REQUEST_ADMIN", "FRIEND_LIST_SENDER"],
     firstName: "Layla",
     lastName: "Haddad",
     familyName: "Haddad",
@@ -166,7 +167,7 @@ async function main(): Promise<void> {
   await addUser({
     organizationId: stGeorge,
     email: "dimitar@example.com",
-    role: "ADMIN",
+    roles: ["ADMIN"],
     firstName: "Dimitar",
     lastName: "Georgiev",
     familyName: "Georgiev",
@@ -346,7 +347,7 @@ async function main(): Promise<void> {
       action: "user.update",
       entityType: "appUser",
       entityId: actorByEmail.get("maria@example.com") ?? null,
-      changes: { role: "USER", status: "ACTIVE" },
+      changes: { roles: ["USER"], status: "ACTIVE" },
     },
     {
       action: "family.update",

@@ -41,7 +41,7 @@ vi.mock("../src/context/MeContext", () => ({
 const USER = {
   id: "user-1",
   email: "layla@example.com",
-  role: "USER",
+  roles: ["USER"],
   status: "ACTIVE",
   organizationId: "org-1",
   organizationName: "All Saints",
@@ -188,7 +188,7 @@ describe("AdminUsers", () => {
       email: "boris@example.com",
       personId: "person-9",
       personName: "Boris Popov",
-      role: "ADMIN",
+      roles: ["ADMIN"],
       status: "DISABLED",
     } as unknown as AppUserDto;
 
@@ -275,7 +275,7 @@ describe("AdminUsers", () => {
       email: "boris@example.com",
       personId: "person-9",
       personName: "Boris Popov",
-      role: "ADMIN",
+      roles: ["ADMIN"],
       status: "DISABLED",
     } as unknown as AppUserDto;
     const NINA = {
@@ -284,7 +284,7 @@ describe("AdminUsers", () => {
       email: "nina@example.com",
       personId: "person-10",
       personName: "Nina Petrova",
-      role: "PRAYER_REQUEST_ADMIN",
+      roles: ["PRAYER_REQUEST_ADMIN"],
       status: "INVITED",
     } as unknown as AppUserDto;
 
@@ -384,6 +384,31 @@ describe("AdminUsers", () => {
         )
       );
     });
+
+    it("invites a member who is both a prayer request admin and a Friends list sender", async () => {
+      mockLoad([]);
+      renderPage();
+      await userEvent.click(await screen.findByRole("button", { name: /invite someone/i }));
+
+      await userEvent.type(screen.getByLabelText(/first name/i), "Anna");
+      await userEvent.type(screen.getByLabelText(/email address/i), "anna@example.com");
+      await userEvent.click(screen.getByRole("checkbox", { name: /friends list sender/i }));
+      await userEvent.click(
+        screen.getByRole("checkbox", { name: /prayer request administrator/i })
+      );
+      await userEvent.click(screen.getByRole("button", { name: /send invitation/i }));
+
+      await waitFor(() =>
+        expect(api).toHaveBeenCalledWith(
+          "/admin/users",
+          expect.objectContaining({
+            body: expect.objectContaining({
+              roles: ["PRAYER_REQUEST_ADMIN", "FRIEND_LIST_SENDER"],
+            }),
+          })
+        )
+      );
+    });
   });
 
   describe("the row menu", () => {
@@ -428,9 +453,77 @@ describe("AdminUsers", () => {
       await waitFor(() =>
         expect(api).toHaveBeenCalledWith("/admin/users/user-1", {
           method: "PATCH",
-          body: { role: "ADMIN" },
+          body: { roles: ["ADMIN"] },
         })
       );
+    });
+
+    it("ticks prayer request admin and Friends list sender on and off independently", async () => {
+      const both = {
+        ...USER,
+        roles: ["PRAYER_REQUEST_ADMIN", "FRIEND_LIST_SENDER"],
+      } as unknown as AppUserDto;
+      mockLoad([], [], [both]);
+      renderPage();
+
+      // Both roles show on the row.
+      expect(await screen.findByText("Prayer request administrator")).toBeInTheDocument();
+      expect(screen.getByText("Friends list sender")).toBeInTheDocument();
+
+      await openMenu(/actions for layla haddad/i);
+      const prayer = screen.getByRole("menuitemcheckbox", {
+        name: /prayer request administrator/i,
+      });
+      const friends = screen.getByRole("menuitemcheckbox", { name: /friends list sender/i });
+      expect(prayer).toHaveAttribute("aria-checked", "true");
+      expect(friends).toHaveAttribute("aria-checked", "true");
+      expect(screen.getByRole("menuitem", { name: /make member/i })).toBeInTheDocument();
+
+      // Unticking one keeps the other.
+      await userEvent.click(friends);
+      await waitFor(() =>
+        expect(api).toHaveBeenCalledWith("/admin/users/user-1", {
+          method: "PATCH",
+          body: { roles: ["PRAYER_REQUEST_ADMIN"] },
+        })
+      );
+    });
+
+    it("adds a middle-rung role to a member, and leaves a member when the last is removed", async () => {
+      const sender = { ...USER, roles: ["FRIEND_LIST_SENDER"] } as unknown as AppUserDto;
+      mockLoad([], [], [sender]);
+      renderPage();
+
+      await openMenu(/actions for layla haddad/i);
+      await userEvent.click(
+        screen.getByRole("menuitemcheckbox", { name: /prayer request administrator/i })
+      );
+      await waitFor(() =>
+        expect(api).toHaveBeenCalledWith("/admin/users/user-1", {
+          method: "PATCH",
+          body: { roles: ["PRAYER_REQUEST_ADMIN", "FRIEND_LIST_SENDER"] },
+        })
+      );
+
+      await openMenu(/actions for layla haddad/i);
+      await userEvent.click(screen.getByRole("menuitemcheckbox", { name: /friends list sender/i }));
+      await waitFor(() =>
+        expect(api).toHaveBeenCalledWith("/admin/users/user-1", {
+          method: "PATCH",
+          body: { roles: ["USER"] },
+        })
+      );
+    });
+
+    it("offers no role tick boxes on an administrator, who already has both", async () => {
+      const admin = { ...USER, roles: ["ADMIN"] } as unknown as AppUserDto;
+      mockLoad([], [], [admin]);
+      renderPage();
+
+      await openMenu(/actions for layla haddad/i);
+      expect(screen.queryByRole("menuitemcheckbox")).not.toBeInTheDocument();
+      expect(screen.getByRole("menuitem", { name: /make member/i })).toBeInTheDocument();
+      expect(screen.queryByRole("menuitem", { name: /make administrator/i })).toBeNull();
     });
 
     it("changes a sign-in email immediately, with no code", async () => {
@@ -461,7 +554,7 @@ describe("AdminUsers", () => {
         ...USER,
         id: "user-3",
         personName: "Super Person",
-        role: "SUPER_ADMIN",
+        roles: ["SUPER_ADMIN"],
       } as unknown as AppUserDto;
       mockLoad([], [], [untouchable]);
       renderPage();
@@ -479,7 +572,7 @@ describe("AdminUsers", () => {
         ...USER,
         id: "user-3",
         personName: "Super Person",
-        role: "SUPER_ADMIN",
+        roles: ["SUPER_ADMIN"],
       } as unknown as AppUserDto;
       mockLoad([], [], [USER, untouchable]);
       renderPage();

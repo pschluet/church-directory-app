@@ -148,6 +148,13 @@ describe("AuditChanges", () => {
       expect(screen.getByText("ADMIN")).toBeInTheDocument();
     });
 
+    it("names an account's roles on one line", () => {
+      render(<AuditChanges changes={{ roles: ["PRAYER_REQUEST_ADMIN", "FRIEND_LIST_SENDER"] }} />);
+      expect(
+        screen.getByText("Prayer request administrator, Friends list sender")
+      ).toBeInTheDocument();
+    });
+
     it("leaves an unrecognised role as the raw string", () => {
       render(<AuditChanges changes={{ role: "WIZARD" }} />);
       expect(screen.getByText("WIZARD")).toBeInTheDocument();

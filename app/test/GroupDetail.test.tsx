@@ -74,7 +74,7 @@ vi.mock("../src/components/EmojiPickerPanel", () => ({
   ),
 }));
 
-const adminState = { isAdmin: false, friendsListCount: 0 };
+const adminState = { isAdmin: false, isFriendListSender: false, friendsListCount: 0 };
 const reloadMe = vi.fn(async () => undefined);
 
 vi.mock("../src/context/MeContext", () => ({
@@ -84,6 +84,8 @@ vi.mock("../src/context/MeContext", () => ({
       person: { id: "person-me", firstName: "Me", lastName: "Myself" },
     } as unknown as MeDto,
     isAdmin: adminState.isAdmin,
+    // As MeContext derives it: an administrator may, and so may a sender.
+    canSendToFriends: adminState.isAdmin || adminState.isFriendListSender,
     friendsListCount: adminState.friendsListCount,
     reload: reloadMe,
     organizationId: "org-1",
@@ -324,6 +326,7 @@ describe("GroupDetail", () => {
   beforeEach(() => {
     apiMock.mockReset();
     adminState.isAdmin = false;
+    adminState.isFriendListSender = false;
     adminState.friendsListCount = 0;
     pickerOverride.value = null;
     seq = 0;
@@ -755,6 +758,16 @@ describe("GroupDetail", () => {
       );
       // Each message is chosen on its own: the next one starts off.
       await waitFor(() => expect(screen.queryByText("Also emailing the Friends list")).toBeNull());
+    });
+
+    it("is offered to a Friends list sender who is not an administrator", async () => {
+      adminState.isFriendListSender = true;
+      adminState.friendsListCount = 2;
+      stub();
+      renderPage();
+      await openPlus();
+      await userEvent.click(screen.getByRole("menuitem", { name: "Send to Friends list" }));
+      expect(await screen.findByText(/2 people outside the app/)).toBeInTheDocument();
     });
 
     it("can be switched off again before sending", async () => {
