@@ -3167,7 +3167,7 @@ export function ChatComposer({
   const [error, setError] = useState<string | null>(null);
   const picker = useGroupAttachmentPicker();
   /*
-   * "Send to Friends list": also email this message to the church's addresses
+   * "Also Send to Friends List": also email this message to the church's addresses
    * outside the app. App administrators only, top-level messages only, and
    * only while there is somebody on the list. While it is on, the message is
    * words only -- no photos, files, events, polls or sign-ups -- because none
@@ -3388,7 +3388,7 @@ export function ChatComposer({
         <MenuItem onSelect={() => setToFriends((on) => !on)}>
           <span className="flex items-center gap-2">
             <EnvelopeIcon className="h-4 w-4 text-accent" />
-            {toFriends ? "Don’t send to Friends list" : "Send to Friends list"}
+            {toFriends ? "Don’t send to Friends list" : "Also Send to Friends List"}
           </span>
         </MenuItem>
       )}
