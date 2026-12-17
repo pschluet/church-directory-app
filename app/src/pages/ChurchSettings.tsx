@@ -740,20 +740,21 @@ function FriendsEmailListSection() {
                       >
                         <span className="min-w-0">
                           <span className="flex min-w-0 flex-wrap items-center gap-2">
-                            <span className="min-w-0 truncate font-bold text-ink">
+                            <span className="min-w-0 break-all font-bold text-ink">
                               {friendDisplayName(friend) ?? friend.email}
                             </span>
                             {friend.unsubscribedAt && <Badge>Unsubscribed</Badge>}
                           </span>
                           {friendDisplayName(friend) && (
-                            <span className="block truncate text-sm text-ink-muted">
+                            <span className="block break-all text-sm text-ink-muted">
                               {friend.email}
                             </span>
                           )}
                         </span>
-                        <span className="flex shrink-0 gap-1">
+                        <span className="flex shrink-0 sm:gap-1">
                           <Button
                             variant="ghost"
+                            className="px-2! sm:px-4!"
                             aria-label={`Edit the name for ${friend.email}`}
                             onClick={() => {
                               setResult(null);
@@ -767,6 +768,7 @@ function FriendsEmailListSection() {
                           {!friend.unsubscribedAt && (
                             <Button
                               variant="ghost"
+                              className="px-2! sm:px-4!"
                               aria-label={`Remove ${friend.email}`}
                               disabled={remove.isPending}
                               onClick={() => remove.mutate(friend.id)}
@@ -824,7 +826,7 @@ function FriendNameEditor({
           save.mutate();
         }}
       >
-        <p className="truncate text-sm text-ink-muted sm:col-span-3">{friend.email}</p>
+        <p className="break-all text-sm text-ink-muted sm:col-span-3">{friend.email}</p>
         <Field label="First name" className="min-w-0">
           <input
             className={inputClass}
