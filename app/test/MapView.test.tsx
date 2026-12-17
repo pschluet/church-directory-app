@@ -184,15 +184,14 @@ describe("MapView", () => {
   });
 
   it("tells an admin the church address is missing, and links somewhere they can reach", async () => {
-    // Settings, not Churches: that one is super-admin-only, so linking there
-    // bounced every other administrator home from their own warning.
+    // Church Settings, which every administrator can open.
     me.mockReturnValue({ ...CONFIGURED, isAdmin: true });
     api.mockResolvedValue(mapDto({ church: null }));
     renderWithProviders(<MapView />);
     expect(await screen.findByText(/no church address is saved/i)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /add the church address/i })).toHaveAttribute(
       "href",
-      "/settings"
+      "/admin/church"
     );
   });
 

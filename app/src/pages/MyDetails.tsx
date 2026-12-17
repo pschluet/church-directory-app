@@ -80,7 +80,7 @@ function AdoptParish({ me, onAdopted }: { me: MeDto; onAdopted: () => Promise<vo
 
   if (me.availableOrganizations.length === 0) {
     return (
-      <ErrorNotice message="There are no churches yet. Add one from the Churches page, then come back here to join it." />
+      <ErrorNotice message="There are no churches yet. Add one from Church Settings, then come back here to join it." />
     );
   }
 

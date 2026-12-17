@@ -146,7 +146,7 @@ describe("AppShell navigation", () => {
     expect(screen.getByRole("link", { name: "Families" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "My Details" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /people & accounts/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Churches" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Church Settings" })).not.toBeInTheDocument();
   });
 
   it("puts a notifications bell and a settings gear in the top right at both sizes", () => {
@@ -195,10 +195,13 @@ describe("AppShell navigation", () => {
     expect(nav.textContent).not.toMatch(/settings/i);
   });
 
-  it("gives an admin the accounts page but not the churches page", () => {
+  it("gives an admin the accounts page and church settings", () => {
     renderShell("ADMIN");
     expect(screen.getByRole("link", { name: /people & accounts/i })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Churches" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Church Settings" })).toHaveAttribute(
+      "href",
+      "/admin/church"
+    );
   });
 
   it("gives a super admin everything, plus an organization switcher", async () => {
@@ -206,7 +209,7 @@ describe("AppShell navigation", () => {
       { id: "org-1", name: "All Saints" },
       { id: "org-2", name: "St. George" },
     ]);
-    expect(screen.getByRole("link", { name: "Churches" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Church Settings" })).toBeInTheDocument();
 
     // Twice, like the bell: in the drawer on a phone (hidden from md up), and
     // sharing the desktop account row with the bell rather than a row of its own.

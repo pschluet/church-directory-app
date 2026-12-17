@@ -165,13 +165,10 @@ function ChurchAddressNotice({
           <strong className="font-bold">No church address is saved.</strong> The map is centred on
           the middle of the parish instead.{" "}
           {/*
-            Settings, not Churches. Churches is a super administrator's page, so
-            linking there sent every other administrator to a route that bounces
-            them home -- a warning that leads nowhere is worse than no warning.
-            Settings has the same address form for anyone who can edit it, and a
-            super administrator can still do it from Churches alongside the name.
+            Church Settings, which every administrator can open; a super
+            administrator also renames the church and switches Map View there.
           */}
-          <Link to="/settings" className="font-bold text-primary underline">
+          <Link to="/admin/church" className="font-bold text-primary underline">
             Add the church address
           </Link>
           .

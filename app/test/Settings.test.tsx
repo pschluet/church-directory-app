@@ -52,8 +52,6 @@ vi.mock("../src/context/MeContext", () => ({
     canApprovePrayerRequests: meState.canApprove,
     isAdmin: meState.isAdmin,
     organizationId: "org-1",
-    // The church address section renders an AddressAutocomplete, which reads
-    // this. Null is the plain-text-input path.
     maps: null,
     reload: vi.fn(() => Promise.resolve()),
   }),
@@ -561,21 +559,11 @@ describe("Settings", () => {
     });
   });
 
-  describe("the church address", () => {
-    it("is offered to an administrator, who is the one the map warns", async () => {
-      // Map View tells an administrator this address is missing and links here.
-      // Churches -- the other place it can be set -- is super-admin-only, so
-      // without this section that warning led nowhere for most of them.
-      meState.isAdmin = true;
-      renderWithProviders(<Settings />);
-      expect(await screen.findByRole("heading", { name: "Church address" })).toBeInTheDocument();
-    });
-
-    it("is not offered to a member", async () => {
-      meState.isAdmin = false;
-      renderWithProviders(<Settings />);
-      await screen.findByRole("heading", { name: "Notifications" });
-      expect(screen.queryByRole("heading", { name: "Church address" })).not.toBeInTheDocument();
-    });
+  it("does not set the church address, even for an administrator", async () => {
+    // That lives on Church Settings now, the one place church settings are set.
+    meState.isAdmin = true;
+    renderWithProviders(<Settings />);
+    await screen.findByRole("heading", { name: "Notifications" });
+    expect(screen.queryByRole("heading", { name: "Church address" })).not.toBeInTheDocument();
   });
 });
