@@ -251,6 +251,7 @@ export const AUDIT_ACTIONS = [
   "organization.updateAddress",
   "organization.addFriendEmails",
   "organization.removeFriendEmail",
+  "organization.updateFriendEmail",
 
   "prayerRequest.create",
   "prayerRequest.post",
@@ -324,6 +325,7 @@ const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   "organization.updateAddress": "Church address edited",
   "organization.addFriendEmails": "Added to the Friends email list",
   "organization.removeFriendEmail": "Removed from the Friends email list",
+  "organization.updateFriendEmail": "Changed a name on the Friends email list",
 
   "prayerRequest.create": "Prayer request submitted",
   "prayerRequest.post": "Prayer request posted",
@@ -2371,15 +2373,39 @@ export type OrganizationWrite = z.infer<typeof organizationWriteSchema>;
 /** The most addresses one request may add -- a pasted spreadsheet column, not a mailing house. */
 export const FRIEND_EMAILS_ADD_MAX = 1000;
 
+/** A first or last name on the Friends list: optional, and blank means none. */
+const friendNameSchema = z
+  .string()
+  .trim()
+  .max(100, "Keep a name under 100 characters")
+  .nullish()
+  .transform((value) => (value ? value : null));
+
 /**
- * Adding to the Friends email list: one address or a pasted batch. Each entry
- * is checked on its own by the route, so one typo reports back as invalid
- * rather than failing the rest.
+ * One person to add to the Friends email list. Only the email is needed; the
+ * names are for the administrator's benefit. The email is checked by the route,
+ * entry by entry, so one typo reports back as invalid rather than failing the
+ * rest of a pasted batch.
  */
+export const friendEmailEntrySchema = z.object({
+  email: z.string().max(500),
+  firstName: friendNameSchema,
+  lastName: friendNameSchema,
+});
+export type FriendEmailEntry = z.input<typeof friendEmailEntrySchema>;
+
+/** Adding to the Friends email list: one person or a pasted batch. */
 export const friendEmailsAddSchema = z.object({
-  emails: z.array(z.string().max(500)).min(1).max(FRIEND_EMAILS_ADD_MAX),
+  friends: z.array(friendEmailEntrySchema).min(1).max(FRIEND_EMAILS_ADD_MAX),
 });
 export type FriendEmailsAdd = z.infer<typeof friendEmailsAddSchema>;
+
+/** Changing the name on an address already on the list. The address itself is fixed. */
+export const friendEmailUpdateSchema = z.object({
+  firstName: friendNameSchema,
+  lastName: friendNameSchema,
+});
+export type FriendEmailUpdate = z.infer<typeof friendEmailUpdateSchema>;
 
 /**
  * Pulls the address out of one pasted entry: `a@b.org`, `<a@b.org>` or
@@ -2393,22 +2419,85 @@ export function normalizeFriendEmail(entry: string): string | null {
   return parsed.success ? parsed.data : null;
 }
 
+/** `Ann` -> Ann; `Mary Ann Smith` -> Mary / Ann Smith. */
+function splitFullName(name: string): { firstName: string | null; lastName: string | null } {
+  const words = name
+    .trim()
+    .replace(/^["']|["']$/g, "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  return {
+    firstName: words[0] ?? null,
+    lastName: words.length > 1 ? words.slice(1).join(" ") : null,
+  };
+}
+
 /**
- * Splits pasted text into entries: commas, semicolons and line breaks always
- * separate, and so does whitespace between two bare addresses -- but not the
- * space inside `Ann Smith <a@b.org>`.
+ * Reads pasted text into people, one line at a time. A line may be:
+ *
+ *   - a person: `First, Last, email` (commas, semicolons or tabs, so columns
+ *     pasted from a spreadsheet work; the email may come first or last), or
+ *     `First Last, email`;
+ *   - `First Last <email>`, alone or among other entries on the line;
+ *   - bare addresses, separated by commas, semicolons or spaces.
+ *
+ * An entry that is not an address is returned as typed, for the route to
+ * report as invalid.
  */
-export function splitFriendEmails(text: string): string[] {
-  return text
-    .split(/[,;\n\r]+/)
-    .flatMap((part) => (part.includes("<") ? [part] : part.split(/\s+/)))
-    .map((part) => part.trim())
-    .filter((part) => part !== "");
+export function parseFriendEmails(text: string): FriendEmailEntry[] {
+  const entries: FriendEmailEntry[] = [];
+  for (const line of text.split(/[\n\r]+/)) {
+    const parts = line
+      .split(/[,;\t]/)
+      .map((part) => part.trim())
+      .filter((part) => part !== "");
+    if (parts.length === 0) continue;
+
+    const emailParts = parts.filter((part) => normalizeFriendEmail(part) !== null);
+    const nameParts = parts.filter((part) => normalizeFriendEmail(part) === null);
+    const looksLikePerson =
+      emailParts.length === 1 &&
+      nameParts.length > 0 &&
+      !emailParts[0]!.includes("<") &&
+      nameParts.every((part) => !part.includes("@"));
+    if (looksLikePerson) {
+      const names =
+        nameParts.length === 1
+          ? splitFullName(nameParts[0]!)
+          : { firstName: nameParts[0]!, lastName: nameParts.slice(1).join(" ") };
+      entries.push({ email: emailParts[0]!, ...names });
+      continue;
+    }
+
+    for (const part of parts) {
+      const named = /^(.*)<([^<>]+)>\s*$/.exec(part);
+      if (named) {
+        entries.push({ email: part, ...splitFullName(named[1]!) });
+      } else {
+        for (const word of part.split(/\s+/)) {
+          entries.push({ email: word, firstName: null, lastName: null });
+        }
+      }
+    }
+  }
+  return entries;
+}
+
+/** "Ann Smith", "Ann", "Smith", or null when there is no name. */
+export function friendDisplayName(friend: {
+  firstName: string | null;
+  lastName: string | null;
+}): string | null {
+  const name = [friend.firstName, friend.lastName].filter(Boolean).join(" ");
+  return name === "" ? null : name;
 }
 
 export interface FriendEmailDto {
   id: string;
   email: string;
+  firstName: string | null;
+  lastName: string | null;
   createdAt: string;
   /** Set when they used the unsubscribe link; they are no longer sent anything. */
   unsubscribedAt: string | null;

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { MeDto, OrganizationDto } from "@shared";
+import type { FriendEmailDto, MeDto, OrganizationDto } from "@shared";
 import { ChurchSettings } from "../src/pages/ChurchSettings";
 import { chooseOption, renderWithProviders } from "./utils";
 
@@ -187,24 +187,33 @@ describe("Church Settings for a super administrator", () => {
 
 describe("the Friends email list", () => {
   const FRIENDS = "/organizations/current/friend-emails";
-  let friends: { id: string; email: string; createdAt: string; unsubscribedAt: string | null }[];
+  let friends: FriendEmailDto[];
 
   beforeEach(() => {
     meState.isSuperAdmin = false;
     friends = [
-      { id: "f1", email: "ann@x.org", createdAt: "2026-12-01T00:00:00Z", unsubscribedAt: null },
+      {
+        id: "f1",
+        email: "ann@x.org",
+        firstName: "Ann",
+        lastName: "Smith",
+        createdAt: "2026-12-01T00:00:00Z",
+        unsubscribedAt: null,
+      },
       {
         id: "f2",
         email: "gone@x.org",
+        firstName: null,
+        lastName: null,
         createdAt: "2026-12-01T00:00:00Z",
         unsubscribedAt: "2026-12-02T00:00:00Z",
       },
     ];
     apiMock.mockImplementation(
-      (path: string, options?: { method?: string; body?: { emails: string[] } }) => {
+      (path: string, options?: { method?: string; body?: { friends: { email: string }[] } }) => {
         if (path === "/organizations/current") return Promise.resolve(ADDRESS);
         if (path === FRIENDS && options?.method === "POST") {
-          const emails = options.body?.emails ?? [];
+          const emails = (options.body?.friends ?? []).map((f) => f.email);
           return Promise.resolve({
             added: emails.filter((e) => e.includes("@") && e !== "ann@x.org"),
             alreadyOnList: emails.filter((e) => e === "ann@x.org"),
@@ -230,26 +239,34 @@ describe("the Friends email list", () => {
 
     await userEvent.click(button);
     expect(button).toHaveAttribute("aria-expanded", "true");
+    // A name, with the address beneath; an address alone when there is no name.
+    expect(screen.getByText("Ann Smith")).toBeInTheDocument();
     expect(screen.getByText("ann@x.org")).toBeInTheDocument();
+    expect(screen.getByText("gone@x.org")).toBeInTheDocument();
     expect(screen.getByText("Unsubscribed")).toBeInTheDocument();
     // Somebody who unsubscribed stays, as the record of it: no Remove.
     expect(screen.queryByRole("button", { name: "Remove gone@x.org" })).toBeNull();
   });
 
-  it("adds one address", async () => {
+  it("adds one person, with an optional name", async () => {
     renderWithProviders(<ChurchSettings />);
     await userEvent.click(await toggle());
-    await userEvent.type(screen.getByLabelText("Add an address"), "bob@x.org");
-    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    const add = screen.getByRole("button", { name: "Add" });
+    await userEvent.type(screen.getByLabelText("First name"), "Bob");
+    // The email is the one thing needed.
+    expect(add).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Email"), "bob@x.org");
+    await userEvent.click(add);
 
     await waitFor(() =>
       expect(apiMock).toHaveBeenCalledWith(FRIENDS, {
         method: "POST",
-        body: { emails: ["bob@x.org"] },
+        body: { friends: [{ firstName: "Bob", lastName: "", email: "bob@x.org" }] },
       })
     );
     expect(await screen.findByText("Added 1 address.")).toBeInTheDocument();
-    expect(screen.getByLabelText("Add an address")).toHaveValue("");
+    expect(screen.getByLabelText("Email")).toHaveValue("");
+    expect(screen.getByLabelText("First name")).toHaveValue("");
     // The composer and prayer form offer the list by its count, held on /me.
     expect(reload).toHaveBeenCalled();
   });
@@ -265,7 +282,13 @@ describe("the Friends email list", () => {
     await waitFor(() =>
       expect(apiMock).toHaveBeenCalledWith(FRIENDS, {
         method: "POST",
-        body: { emails: ["ann@x.org", "bob@x.org", "nope", "cy@x.org"] },
+        body: {
+          friends: ["ann@x.org", "bob@x.org", "nope", "cy@x.org"].map((email) => ({
+            email,
+            firstName: null,
+            lastName: null,
+          })),
+        },
       })
     );
     expect(
@@ -274,6 +297,44 @@ describe("the Friends email list", () => {
     expect(screen.getByText("Not an email address: nope")).toBeInTheDocument();
     // What could not be added stays in the box to be fixed.
     expect(box).toHaveValue("nope");
+  });
+
+  it("reads a name from each pasted line", async () => {
+    renderWithProviders(<ChurchSettings />);
+    await userEvent.click(await toggle());
+    await userEvent.click(screen.getByRole("button", { name: "Add many at once…" }));
+    await userEvent.type(
+      screen.getByLabelText(/^Add many at once/),
+      "Bob, Jones, bob@x.org{Enter}Cy Brown <cy@x.org>"
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Add 2 addresses" }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith(FRIENDS, {
+        method: "POST",
+        body: {
+          friends: [
+            { email: "bob@x.org", firstName: "Bob", lastName: "Jones" },
+            { email: "Cy Brown <cy@x.org>", firstName: "Cy", lastName: "Brown" },
+          ],
+        },
+      })
+    );
+  });
+
+  it("changes the name on an address", async () => {
+    renderWithProviders(<ChurchSettings />);
+    await userEvent.click(await toggle());
+    await userEvent.click(screen.getByRole("button", { name: "Edit the name for gone@x.org" }));
+    const row = screen.getByRole("button", { name: "Save" }).closest("li")!;
+    await userEvent.type(within(row).getByLabelText("First name"), "Gwen");
+    await userEvent.click(within(row).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith(`${FRIENDS}/f2`, {
+        method: "PATCH",
+        body: { firstName: "Gwen", lastName: "" },
+      })
+    );
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Save" })).toBeNull());
   });
 
   it("removes an address", async () => {

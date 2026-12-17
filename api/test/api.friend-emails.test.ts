@@ -4,7 +4,7 @@ import { client } from "./helpers/request";
 import { createOrganization, createUser, type CreatedUser } from "./helpers/fixtures";
 import { FRIEND_EMAIL_GRACE_MS, sendPendingFriendEmails } from "../src/services/friend-email";
 import { renderFriendEmail, type sendFriendEmail } from "../src/email";
-import { normalizeFriendEmail, splitFriendEmails } from "../src/types";
+import { normalizeFriendEmail, parseFriendEmails, type FriendEmailEntry } from "../src/types";
 import { createApp } from "../src/api";
 
 /**
@@ -16,20 +16,40 @@ const hasDb = inject("hasDatabase");
 const SITE = "https://directory.test";
 
 describe("parsing pasted addresses", () => {
+  const bare = (email: string) => ({ email, firstName: null, lastName: null });
+
   it("splits on commas, semicolons, new lines and spaces between bare addresses", () => {
-    expect(splitFriendEmails("a@x.org, b@x.org;c@x.org\nd@x.org e@x.org")).toEqual([
-      "a@x.org",
-      "b@x.org",
-      "c@x.org",
-      "d@x.org",
-      "e@x.org",
+    expect(parseFriendEmails("a@x.org, b@x.org;c@x.org\nd@x.org e@x.org")).toEqual(
+      ["a@x.org", "b@x.org", "c@x.org", "d@x.org", "e@x.org"].map(bare)
+    );
+  });
+
+  it("reads a named address, alone or among others", () => {
+    expect(parseFriendEmails("Ann Smith <ann@x.org>, bob@x.org\nCy <cy@x.org>")).toEqual([
+      { email: "Ann Smith <ann@x.org>", firstName: "Ann", lastName: "Smith" },
+      bare("bob@x.org"),
+      { email: "Cy <cy@x.org>", firstName: "Cy", lastName: null },
     ]);
   });
 
-  it("keeps a named address whole", () => {
-    expect(splitFriendEmails("Ann Smith <ann@x.org>, bob@x.org")).toEqual([
-      "Ann Smith <ann@x.org>",
-      "bob@x.org",
+  it("reads one person per line, as typed or pasted from spreadsheet columns", () => {
+    expect(
+      parseFriendEmails(
+        "Ann, Smith, ann@x.org\nBob\tJones\tbob@x.org\ncy@x.org; Cy; Brown\nMary Ann Lee, mal@x.org"
+      )
+    ).toEqual([
+      { email: "ann@x.org", firstName: "Ann", lastName: "Smith" },
+      { email: "bob@x.org", firstName: "Bob", lastName: "Jones" },
+      { email: "cy@x.org", firstName: "Cy", lastName: "Brown" },
+      { email: "mal@x.org", firstName: "Mary", lastName: "Ann Lee" },
+    ]);
+  });
+
+  it("hands back what is not an address, for the route to report", () => {
+    expect(parseFriendEmails("nope\nann@x, also-nope")).toEqual([
+      bare("nope"),
+      bare("ann@x"),
+      bare("also-nope"),
     ]);
   });
 
@@ -178,8 +198,10 @@ describe.skipIf(!hasDb)("Friends email list", () => {
   const fetchPublic = (path: string) => createApp(db()).request(path, { method: "GET" }, {});
 
   const LIST = "/api/organizations/current/friend-emails";
-  const add = (u: CreatedUser, emails: string[], path = LIST) =>
-    as(u).call("POST", path, { emails });
+  const add = (u: CreatedUser, friends: (string | FriendEmailEntry)[], path = LIST) =>
+    as(u).call("POST", path, {
+      friends: friends.map((f) => (typeof f === "string" ? { email: f } : f)),
+    });
 
   /** Sends whatever is due as of `ahead` ms from now, recording each email. */
   async function runSender(ahead = FRIEND_EMAIL_GRACE_MS + 1000) {
@@ -219,7 +241,12 @@ describe.skipIf(!hasDb)("Friends email list", () => {
         invalid: [],
       });
 
-      const bulk = await add(admin, ["ANN@x.org", "Bob Jones <bob@x.org>", "nope", "bob@x.org"]);
+      const bulk = await add(admin, [
+        "ANN@x.org",
+        { email: "Bob Jones <bob@x.org>", firstName: "Bob", lastName: "Jones" },
+        "nope",
+        "bob@x.org",
+      ]);
       expect(bulk.body).toEqual({
         added: ["bob@x.org"],
         alreadyOnList: ["ann@x.org"],
@@ -228,10 +255,74 @@ describe.skipIf(!hasDb)("Friends email list", () => {
       });
 
       const list = await as(admin).call("GET", LIST);
+      // Named people by last name, then the bare addresses.
       expect(list.body.friendEmails.map((f: { email: string }) => f.email)).toEqual([
-        "ann@x.org",
         "bob@x.org",
+        "ann@x.org",
       ]);
+    });
+
+    it("keeps a first and last name, both optional", async () => {
+      await add(admin, [
+        { email: "zed@x.org", firstName: " Ann ", lastName: "Smith" },
+        { email: "bob@x.org", firstName: "", lastName: "Jones" },
+        "cy@x.org",
+      ]);
+      const list = await as(admin).call("GET", LIST);
+      expect(
+        list.body.friendEmails.map((f: { email: string; firstName: string; lastName: string }) => [
+          f.firstName,
+          f.lastName,
+          f.email,
+        ])
+      ).toEqual([
+        [null, "Jones", "bob@x.org"],
+        ["Ann", "Smith", "zed@x.org"],
+        [null, null, "cy@x.org"],
+      ]);
+    });
+
+    it("fills in a missing name when an address is added again, but keeps one it has", async () => {
+      await add(admin, ["ann@x.org", { email: "bob@x.org", firstName: "Robert" }]);
+      const again = await add(admin, [
+        { email: "ann@x.org", firstName: "Ann", lastName: "Smith" },
+        { email: "bob@x.org", firstName: "Bob", lastName: "Jones" },
+      ]);
+      expect(again.body.alreadyOnList).toEqual(["ann@x.org", "bob@x.org"]);
+      const list = await as(admin).call("GET", LIST);
+      expect(
+        list.body.friendEmails.map((f: { firstName: string; lastName: string }) => [
+          f.firstName,
+          f.lastName,
+        ])
+      ).toEqual([
+        ["Robert", "Jones"],
+        ["Ann", "Smith"],
+      ]);
+    });
+
+    it("changes the name on an address, audited", async () => {
+      await add(admin, ["ann@x.org"]);
+      const id = (await as(admin).call("GET", LIST)).body.friendEmails[0].id;
+      const res = await as(admin).call("PATCH", `${LIST}/${id}`, {
+        firstName: "Ann",
+        lastName: " ",
+      });
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ email: "ann@x.org", firstName: "Ann", lastName: null });
+      const { rows } = await db().query<{ changes: unknown }>(
+        "select changes from audit_log where action = 'organization.updateFriendEmail'"
+      );
+      expect(rows.map((r) => r.changes)).toEqual([
+        { email: "ann@x.org", firstName: "Ann", lastName: null },
+      ]);
+
+      expect((await as(otherAdmin).call("PATCH", `${LIST}/${id}`, { firstName: "X" })).status).toBe(
+        404
+      );
+      expect((await as(member).call("PATCH", `${LIST}/${id}`, { firstName: "X" })).status).toBe(
+        403
+      );
     });
 
     it("is audited", async () => {
