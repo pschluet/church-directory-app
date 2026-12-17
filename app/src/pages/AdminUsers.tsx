@@ -2,8 +2,10 @@ import { useId, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  COMBINABLE_ROLES,
   ROLES,
   USER_STATUSES,
+  hasRole,
   roleLabel,
   userStatusLabel,
   type AppUserDto,
@@ -63,11 +65,24 @@ import { useMarkReadWhenSeen } from "../components/useMarkReadWhenSeen";
  */
 
 /**
- * The roles the actions menu will offer to switch someone to. Deliberately
- * without SUPER_ADMIN: that one is granted when an account is invited or moved,
- * not from a row menu, and it was never offered here.
+ * What the actions menu does to someone's roles.
+ *
+ * Two kinds of entry. "Make administrator" and "Make member" set the level and
+ * replace whatever was there. The middle-rung roles (`COMBINABLE_ROLES`) are
+ * toggles instead, because they are the ones that can be held together -- each
+ * adds or removes itself and leaves the other alone. Toggling the last one off
+ * leaves a plain member. Deliberately without SUPER_ADMIN: that one is granted
+ * when an account is invited or moved, not from a row menu.
  */
-const ASSIGNABLE_ROLES: Role[] = ["ADMIN", "PRAYER_REQUEST_ADMIN", "USER"];
+function toggledRoles(current: readonly Role[], role: Role): Role[] {
+  const kept = current.filter((r) => COMBINABLE_ROLES.includes(r) && r !== role);
+  const next = current.includes(role) ? kept : [...kept, role];
+  return next.length > 0 ? ROLES.filter((r) => next.includes(r)) : ["USER"];
+}
+
+function isPlainMember(roles: readonly Role[]): boolean {
+  return roles.length === 1 && roles[0] === "USER";
+}
 
 type UserStatus = AppUserDto["status"];
 
@@ -255,7 +270,7 @@ export function AdminUsers() {
   const shown = useMemo(() => {
     const terms = search.toLowerCase().split(/\s+/).filter(Boolean);
     const matching = users.filter((user) => {
-      if (roles.length > 0 && !roles.includes(user.role)) return false;
+      if (roles.length > 0 && !user.roles.some((role) => roles.includes(role))) return false;
       if (statuses.length > 0 && !statuses.includes(user.status)) return false;
       if (terms.length === 0) return true;
       const haystack = [user.personName, user.email].filter(Boolean).join(" ").toLowerCase();
@@ -537,7 +552,9 @@ export function AdminUsers() {
                  * forcing a width nothing could scroll to.
                  */}
                 <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <Badge>{roleLabel(user.role)}</Badge>
+                  {user.roles.map((role) => (
+                    <Badge key={role}>{roleLabel(role)}</Badge>
+                  ))}
                   <StatusBadge status={user.status} />
                   <LastSeen at={user.lastSeenAt} />
                 </div>
@@ -786,19 +803,33 @@ function UserActions({
   onChangeEmail: (user: AppUserDto) => void;
   onDelete: (user: AppUserDto) => void;
 }) {
-  const canManage = isSuperAdmin || user.role !== "SUPER_ADMIN";
+  const canManage = isSuperAdmin || !user.roles.includes("SUPER_ADMIN");
+  const isAdminLevel = hasRole(user.roles, "ADMIN");
 
   const items = [
     /*
-     * One entry per role they are not already in, rather than a hand-written
-     * promote/demote pair. With three assignable roles a pair would have been
-     * six branches, and adding a fourth role later would mean editing this
-     * list again instead of just ASSIGNABLE_ROLES.
+     * The level first -- administrator, or back to a plain member -- then a
+     * tick-box entry per middle-rung role, which only means something below
+     * administrator: an admin already has both. See `toggledRoles`.
      */
-    ...(canManage
-      ? ASSIGNABLE_ROLES.filter((role) => role !== user.role).map((role) => (
-          <MenuItem key={`role-${role}`} onSelect={() => void onUpdate(user, { role })}>
-            Make {roleLabel(role).toLowerCase()}
+    canManage && !(user.roles.length === 1 && user.roles[0] === "ADMIN") && (
+      <MenuItem key="role-ADMIN" onSelect={() => void onUpdate(user, { roles: ["ADMIN"] })}>
+        Make administrator
+      </MenuItem>
+    ),
+    canManage && !isPlainMember(user.roles) && (
+      <MenuItem key="role-USER" onSelect={() => void onUpdate(user, { roles: ["USER"] })}>
+        Make member
+      </MenuItem>
+    ),
+    ...(canManage && !isAdminLevel
+      ? COMBINABLE_ROLES.map((role) => (
+          <MenuItem
+            key={`role-${role}`}
+            checked={user.roles.includes(role)}
+            onSelect={() => void onUpdate(user, { roles: toggledRoles(user.roles, role) })}
+          >
+            {roleLabel(role)}
           </MenuItem>
         ))
       : []),
@@ -880,7 +911,15 @@ function InviteModal({
   const [email, setEmail] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
+  /** The level; the middle-rung roles are the tick boxes in `extraRoles`. */
   const [role, setRole] = useState<Role>("USER");
+  const [extraRoles, setExtraRoles] = useState<Role[]>([]);
+  const roles: Role[] =
+    role === "USER"
+      ? extraRoles.length > 0
+        ? ROLES.filter((r) => extraRoles.includes(r))
+        : ["USER"]
+      : [role];
   const [familyId, setFamilyId] = useState("");
   /*
    * Everyone is invited into the church being viewed, so the new account shows
@@ -907,7 +946,7 @@ function InviteModal({
                 email,
                 firstName,
                 lastName: lastName || null,
-                role,
+                roles,
                 familyId: familyId || null,
                 organizationId:
                   role === "SUPER_ADMIN" && inThisChurch === "no" ? null : organizationId,
@@ -961,15 +1000,33 @@ function InviteModal({
               value={role}
               onChange={setRole}
               options={(
-                [
-                  "USER",
-                  "PRAYER_REQUEST_ADMIN",
-                  "ADMIN",
-                  ...(canInviteSuperAdmin ? ["SUPER_ADMIN"] : []),
-                ] as Role[]
+                ["USER", "ADMIN", ...(canInviteSuperAdmin ? ["SUPER_ADMIN"] : [])] as Role[]
               ).map((value) => ({ value, label: roleLabel(value) }))}
             />
           </Field>
+
+          {role === "USER" && (
+            <fieldset className="md:col-span-2">
+              <legend className="mb-1 font-bold text-ink">Also (optional)</legend>
+              {COMBINABLE_ROLES.map((extra) => (
+                <label key={extra} className="tap-target flex items-center gap-3">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 accent-primary"
+                    checked={extraRoles.includes(extra)}
+                    onChange={(event) =>
+                      setExtraRoles((current) =>
+                        event.target.checked
+                          ? [...current, extra]
+                          : current.filter((r) => r !== extra)
+                      )
+                    }
+                  />
+                  <span>{roleLabel(extra)}</span>
+                </label>
+              ))}
+            </fieldset>
+          )}
 
           {role === "SUPER_ADMIN" && (
             <Field

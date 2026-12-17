@@ -234,8 +234,8 @@ routes.patch("/:id", async (c) => {
         const account = await one<{
           cognito_sub: string | null;
           email: string;
-          role: Role;
-        }>(db, "select cognito_sub, email::text as email, role from app_users where id = $1", [
+          roles: Role[];
+        }>(db, "select cognito_sub, email::text as email, roles from app_users where id = $1", [
           existing.app_user_id,
         ]);
         if (!account) throw new HTTPException(404, { message: "Account not found" });

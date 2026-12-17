@@ -3167,24 +3167,25 @@ export function ChatComposer({
   const [error, setError] = useState<string | null>(null);
   /*
    * "Send to Friends list": also email this message to the church's addresses
-   * outside the app. App administrators only, top-level messages only, and
-   * only while there is somebody on the list. Photos and files go along (shown
-   * in the email, or linked); events, polls and sign-ups do not, because none
-   * of those work for somebody who cannot open the app.
+   * outside the app. App administrators and Friends list senders only,
+   * top-level messages only, and only while there is somebody on the list.
+   * Photos and files go along (shown in the email, or linked); events, polls
+   * and sign-ups do not, because none of those work for somebody who cannot
+   * open the app.
    */
-  const { isAdmin, friendsListCount, reload: reloadMe } = useMe();
-  const canSendToFriends = isAdmin && !parentPostId && (friendsListCount ?? 0) > 0;
+  const { canSendToFriends: mayUseFriendsList, friendsListCount, reload: reloadMe } = useMe();
+  const canSendToFriends = mayUseFriendsList && !parentPostId && (friendsListCount ?? 0) > 0;
   const [toFriends, setToFriends] = useState(false);
   const sendingToFriends = toFriends && canSendToFriends && !editing;
-  // Any picture this admin adds might end up in a Friends list email -- the
+  // Any picture this sender adds might end up in a Friends list email -- the
   // choice can be made after the picture -- so each also goes up as a JPEG,
   // which every mail app can show (Outlook for Windows cannot show WebP).
   const picker = useGroupAttachmentPicker({ emailCopy: canSendToFriends });
   /*
    * The list's size comes from /me, read once and kept for a while; refresh it
-   * when an admin opens a group so the + menu never offers an emptied list.
+   * when a sender opens a group so the + menu never offers an emptied list.
    */
-  const offersFriends = isAdmin && !parentPostId;
+  const offersFriends = mayUseFriendsList && !parentPostId;
   useEffect(() => {
     if (offersFriends) void reloadMe().catch(() => undefined);
   }, [offersFriends, reloadMe]);

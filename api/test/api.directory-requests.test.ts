@@ -207,7 +207,7 @@ describe.skipIf(!hasDb)("directory requests", () => {
       expect(status).toBe(201);
       expect(body).toMatchObject({
         email: "maria@example.com",
-        role: "USER",
+        roles: ["USER"],
         status: "INVITED",
         organizationId: orgId,
         personName: "Maria Lopez",

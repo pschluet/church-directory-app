@@ -150,7 +150,7 @@ describe.skipIf(!hasDb)("authorization", () => {
       const { status } = await as(reviewer).call("POST", "/api/admin/users", {
         email: "nope@a.test",
         firstName: "Nope",
-        role: "USER",
+        roles: ["USER"],
       });
       expect(status).toBe(403);
     });
@@ -163,7 +163,7 @@ describe.skipIf(!hasDb)("authorization", () => {
     it("keeps every ordinary member privilege", async () => {
       const { status, body } = await as(reviewer).call("GET", "/api/me");
       expect(status).toBe(200);
-      expect(body.appUser.role).toBe("PRAYER_REQUEST_ADMIN");
+      expect(body.appUser.roles).toEqual(["PRAYER_REQUEST_ADMIN"]);
       const directory = await as(reviewer).call("GET", "/api/directory");
       expect(directory.status).toBe(200);
     });
@@ -279,7 +279,7 @@ describe.skipIf(!hasDb)("authorization", () => {
       const { status } = await as(user).call("POST", "/api/admin/users", {
         email: "new1@a.test",
         firstName: "New",
-        role: "USER",
+        roles: ["USER"],
       });
       expect(status).toBe(403);
     });
@@ -288,7 +288,7 @@ describe.skipIf(!hasDb)("authorization", () => {
       const { status, body } = await as(admin).call("POST", "/api/admin/users", {
         email: "new2@a.test",
         firstName: "New",
-        role: "USER",
+        roles: ["USER"],
       });
       expect(status).toBe(201);
       expect(body.organizationId).toBe(orgA);
@@ -298,7 +298,7 @@ describe.skipIf(!hasDb)("authorization", () => {
       const { status } = await as(admin).call("POST", "/api/admin/users", {
         email: "new3@a.test",
         firstName: "New",
-        role: "USER",
+        roles: ["USER"],
         organizationId: orgB,
       });
       expect(status).toBe(403);
@@ -308,7 +308,7 @@ describe.skipIf(!hasDb)("authorization", () => {
       const { status, body } = await as(admin).call("POST", "/api/admin/users", {
         email: "new4@a.test",
         firstName: "New",
-        role: "SUPER_ADMIN",
+        roles: ["SUPER_ADMIN"],
       });
       expect(status).toBe(403);
       expect(body.error).toMatch(/super admin/i);
@@ -318,10 +318,10 @@ describe.skipIf(!hasDb)("authorization", () => {
       const { status, body } = await as(admin).call("POST", "/api/admin/users", {
         email: "reviewer@a.test",
         firstName: "Reviewer",
-        role: "PRAYER_REQUEST_ADMIN",
+        roles: ["PRAYER_REQUEST_ADMIN"],
       });
       expect(status).toBe(201);
-      expect(body.role).toBe("PRAYER_REQUEST_ADMIN");
+      expect(body.roles).toEqual(["PRAYER_REQUEST_ADMIN"]);
       expect(body.organizationId).toBe(orgA);
     });
 
@@ -329,7 +329,7 @@ describe.skipIf(!hasDb)("authorization", () => {
       const { status, body } = await as(superAdmin).call("POST", `/api/admin/users?orgId=${orgB}`, {
         email: "new5@b.test",
         firstName: "New",
-        role: "ADMIN",
+        roles: ["ADMIN"],
         organizationId: orgB,
       });
       expect(status).toBe(201);

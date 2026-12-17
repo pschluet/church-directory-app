@@ -269,6 +269,15 @@ describe.skipIf(!hasDb)("Friends email list", () => {
       expect((await add(member, ["ann@x.org"])).status).toBe(403);
     });
 
+    it("is closed to a Friends list sender, who may only send to it", async () => {
+      const sender = await createUser(db(), {
+        organizationId: org,
+        roles: ["FRIEND_LIST_SENDER"],
+      });
+      expect((await as(sender).call("GET", LIST)).status).toBe(403);
+      expect((await add(sender, ["ann@x.org"])).status).toBe(403);
+    });
+
     it("counts subscribed addresses on /me", async () => {
       await add(admin, ["ann@x.org", "bob@x.org"]);
       expect((await as(member).call("GET", "/api/me")).body.friendsListCount).toBe(2);
@@ -395,9 +404,28 @@ describe.skipIf(!hasDb)("Friends email list", () => {
       expect((await runSender()).sent.map((s) => s.to)).toEqual(["bob@x.org"]);
     });
 
-    it("is for parish administrators only", async () => {
-      const res = await post(member, { body: "Hi all", sendToFriends: true });
-      expect(res.status).toBe(403);
+    it("is refused to a plain member and to a prayer request admin", async () => {
+      for (const u of [member, reviewer]) {
+        await as(admin).call("POST", `/api/groups/${groupId}/members`, { personId: u.personId });
+        const res = await post(u, { body: "Hi all", sendToFriends: true });
+        expect(res.status).toBe(403);
+        expect(res.body.error).toMatch(/Friends list/);
+      }
+    });
+
+    it("is open to a Friends list sender, alone or alongside prayer request admin", async () => {
+      for (const roles of [
+        ["FRIEND_LIST_SENDER"],
+        ["PRAYER_REQUEST_ADMIN", "FRIEND_LIST_SENDER"],
+      ] as const) {
+        const sender = await createUser(db(), { organizationId: org, roles: [...roles] });
+        await as(admin).call("POST", `/api/groups/${groupId}/members`, {
+          personId: sender.personId,
+        });
+        const res = await post(sender, { body: "Hi all", sendToFriends: true });
+        expect(res.status).toBe(201);
+        expect(res.body.friendsEmail).toEqual({ status: "PENDING", recipients: 0 });
+      }
     });
 
     it("is refused for anything but a plain top-level message", async () => {

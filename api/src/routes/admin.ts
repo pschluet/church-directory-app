@@ -35,7 +35,7 @@ routes.use("/directory-requests/*", requireRole("ADMIN"));
 interface AppUserRow {
   id: string;
   email: string;
-  role: AppUserDto["role"];
+  roles: AppUserDto["roles"];
   status: AppUserDto["status"];
   organization_id: string | null;
   organization_name: string | null;
@@ -48,7 +48,7 @@ interface AppUserRow {
 const APP_USER_SELECT = `
   select u.id,
          u.email::text as email,
-         u.role,
+         u.roles,
          u.status,
          u.organization_id,
          u.last_seen_at,
@@ -66,7 +66,7 @@ function toAppUser(row: AppUserRow): AppUserDto {
   return {
     id: row.id,
     email: row.email,
-    role: row.role,
+    roles: row.roles,
     status: row.status,
     organizationId: row.organization_id,
     organizationName: row.organization_name,
@@ -115,13 +115,13 @@ routes.post("/users", async (c) => {
       : new HTTPException(403, { message: "You can only invite people into your own church" });
   }
   const organizationId =
-    payload.role === "SUPER_ADMIN" && !payload.organizationId ? null : activeOrganizationId;
+    payload.roles.includes("SUPER_ADMIN") && !payload.organizationId ? null : activeOrganizationId;
 
   const created = await inviteAccount(db, caller, {
     email: payload.email,
     firstName: payload.firstName,
     lastName: payload.lastName ?? null,
-    role: payload.role,
+    roles: payload.roles,
     organizationId,
     familyId: payload.familyId ?? null,
   });
@@ -140,12 +140,12 @@ routes.patch("/users/:id", async (c) => {
     id: string;
     cognito_sub: string | null;
     email: string;
-    role: AppUserDto["role"];
+    roles: AppUserDto["roles"];
     organization_id: string | null;
     status: AppUserDto["status"];
   }>(
     db,
-    "select id, cognito_sub, email::text as email, role, organization_id, status from app_users where id = $1",
+    "select id, cognito_sub, email::text as email, roles, organization_id, status from app_users where id = $1",
     [id]
   );
   if (!target) throw new HTTPException(404, { message: "Account not found" });
@@ -156,8 +156,8 @@ routes.patch("/users/:id", async (c) => {
     throw new HTTPException(404, { message: "Account not found" });
   }
   assertCanManageAccount(caller, target);
-  if (payload.role) {
-    assertCanGrantRole(caller, payload.role, payload.organizationId ?? target.organization_id);
+  if (payload.roles) {
+    assertCanGrantRole(caller, payload.roles, payload.organizationId ?? target.organization_id);
   }
   if (payload.organizationId !== undefined && !caller.isSuperAdmin) {
     throw new HTTPException(403, {
@@ -170,9 +170,9 @@ routes.patch("/users/:id", async (c) => {
 
   const sets: string[] = [];
   const values: unknown[] = [id];
-  if (payload.role !== undefined) {
-    sets.push(`role = $${values.length + 1}`);
-    values.push(payload.role);
+  if (payload.roles !== undefined) {
+    sets.push(`roles = $${values.length + 1}`);
+    values.push(payload.roles);
   }
   if (payload.status !== undefined) {
     sets.push(`status = $${values.length + 1}`);
@@ -264,7 +264,7 @@ routes.delete("/users/:id", async (c) => {
   const target = await one<{
     id: string;
     email: string;
-    role: AppUserDto["role"];
+    roles: AppUserDto["roles"];
     organization_id: string | null;
     cognito_sub: string | null;
     person_id: string | null;
@@ -273,7 +273,7 @@ routes.delete("/users/:id", async (c) => {
     db,
     `select u.id,
             u.email::text as email,
-            u.role,
+            u.roles,
             u.organization_id,
             u.cognito_sub,
             p.id as person_id,
@@ -362,11 +362,11 @@ routes.put("/users/:id/email", async (c) => {
     id: string;
     cognito_sub: string | null;
     email: string;
-    role: AppUserDto["role"];
+    roles: AppUserDto["roles"];
     organization_id: string | null;
   }>(
     db,
-    "select id, cognito_sub, email::text as email, role, organization_id from app_users where id = $1",
+    "select id, cognito_sub, email::text as email, roles, organization_id from app_users where id = $1",
     [id]
   );
   if (!target || target.organization_id !== requireOrganizationId(c)) {
@@ -467,7 +467,7 @@ routes.post("/directory-requests/:id/approve", async (c) => {
     email: request.email,
     firstName: request.first_name,
     lastName: request.last_name,
-    role: "USER",
+    roles: ["USER"],
     organizationId,
     familyId: null,
   });

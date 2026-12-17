@@ -8,17 +8,25 @@ import { z } from "zod";
 
 // ---------------------------------------------------------------------------
 // Enums -- these mirror the CHECK constraints in db/migrations/V1__init.sql
-// (and, for the role list, V7__prayer_request_admin_role.sql).
+// (and, for the role list, V7__prayer_request_admin_role.sql and
+// V45__multiple_roles.sql).
 // ---------------------------------------------------------------------------
-export const ROLES = ["SUPER_ADMIN", "ADMIN", "PRAYER_REQUEST_ADMIN", "USER"] as const;
+export const ROLES = [
+  "SUPER_ADMIN",
+  "ADMIN",
+  "PRAYER_REQUEST_ADMIN",
+  "FRIEND_LIST_SENDER",
+  "USER",
+] as const;
 export const roleSchema = z.enum(ROLES);
 export type Role = z.infer<typeof roleSchema>;
 
 /**
  * The role hierarchy, as a rank -- because it is a hierarchy and not a set of
  * independent permissions. A Super Admin can do everything an Admin can, an
- * Admin everything a User can, and a Prayer Request Admin is a User with one
- * extra privilege, so it slots in between.
+ * Admin everything a User can. A Prayer Request Admin and a Friends List
+ * Sender are each a User with one extra privilege, so they share the rung in
+ * between -- and, being on the same rung, neither implies the other.
  *
  * Written once here and shared, because the same question is asked in three
  * places -- `requireRole` on the server, the nav and route guards in the SPA,
@@ -28,32 +36,68 @@ export type Role = z.infer<typeof roleSchema>;
 const ROLE_RANK: Record<Role, number> = {
   USER: 0,
   PRAYER_REQUEST_ADMIN: 1,
+  FRIEND_LIST_SENDER: 1,
   ADMIN: 2,
   SUPER_ADMIN: 3,
 };
 
-/** Whether `role` is at least `floor` in the hierarchy above. */
-export function hasRole(role: Role, floor: Role): boolean {
-  return ROLE_RANK[role] >= ROLE_RANK[floor];
+/**
+ * The roles that can be held together: the middle rung. Everywhere else one
+ * role says it all -- an admin already has both privileges, and "a member and
+ * a prayer request admin" is just a prayer request admin. The same rule is the
+ * `app_users_roles_valid` CHECK constraint in V45__multiple_roles.sql.
+ */
+export const COMBINABLE_ROLES: readonly Role[] = ["PRAYER_REQUEST_ADMIN", "FRIEND_LIST_SENDER"];
+
+/** Whether an account may hold exactly this set of roles. */
+export function isValidRoleSet(roles: readonly Role[]): boolean {
+  if (roles.length === 0) return false;
+  if (new Set(roles).size !== roles.length) return false;
+  if (roles.length === 1) return true;
+  return roles.every((role) => COMBINABLE_ROLES.includes(role));
+}
+
+/** A role set in the one order everything shows and stores it in: ROLES order, no repeats. */
+export function normalizeRoles(roles: readonly Role[]): Role[] {
+  return ROLES.filter((role) => roles.includes(role));
+}
+
+export const rolesSchema = z
+  .array(roleSchema)
+  .min(1)
+  .transform(normalizeRoles)
+  .refine(isValidRoleSet, {
+    message: "Only prayer request administrator and Friends list sender can be combined",
+  });
+
+/** Whether a single role grants `required`: it is that role, or a rung above it. */
+function grants(role: Role, required: Role): boolean {
+  return role === required || ROLE_RANK[role] > ROLE_RANK[required];
+}
+
+/** Whether an account holding `roles` has the privileges of `required`. */
+export function hasRole(roles: readonly Role[], required: Role): boolean {
+  return roles.some((role) => grants(role, required));
 }
 
 /**
- * Every role at or above `floor`, for the queries that have to ask the question
- * in SQL.
+ * Every role that grants `required`, for the queries that have to ask the
+ * question in SQL (`u.roles && $1::text[]`).
  *
  * Derived rather than written out, so `ROLE_RANK` stays the only ladder. The
  * alternative -- a role list in a WHERE clause -- is a second copy of the
  * hierarchy in a language where nobody will notice it drifting, which is the
  * whole thing `hasRole` exists to prevent.
  */
-export function rolesAtLeast(floor: Role): Role[] {
-  return ROLES.filter((role) => hasRole(role, floor));
+export function rolesGranting(required: Role): Role[] {
+  return ROLES.filter((role) => grants(role, required));
 }
 
 const ROLE_LABELS: Record<Role, string> = {
   SUPER_ADMIN: "Super administrator",
   ADMIN: "Administrator",
   PRAYER_REQUEST_ADMIN: "Prayer request administrator",
+  FRIEND_LIST_SENDER: "Friends list sender",
   USER: "Member",
 };
 
@@ -2418,7 +2462,7 @@ export const inviteUserSchema = z.object({
   email: emailSchema,
   firstName: z.string().trim().min(1).max(100),
   lastName: trimmedOptional(100),
-  role: roleSchema,
+  roles: rolesSchema,
   /**
    * The organization being viewed, or null to leave a SUPER_ADMIN invite
    * without a parish. Any other organization is refused; the account always
@@ -2463,7 +2507,7 @@ export interface DirectoryRequestChurchDto {
 }
 
 export const updateUserSchema = z.object({
-  role: roleSchema.optional(),
+  roles: rolesSchema.optional(),
   status: userStatusSchema.optional(),
   organizationId: uuidSchema.nullable().optional(),
   /**
@@ -2518,7 +2562,8 @@ export type ConfirmEmailChange = z.infer<typeof confirmEmailChangeSchema>;
 export interface AppUserDto {
   id: string;
   email: string;
-  role: Role;
+  /** One role, or the middle-rung pair -- see `isValidRoleSet`. */
+  roles: Role[];
   status: UserStatus;
   organizationId: string | null;
   organizationName: string | null;

@@ -50,7 +50,7 @@ describe.skipIf(!hasDb)("account management", () => {
       const { status } = await as(admin).call("POST", "/api/admin/users", {
         email: "invited@test.example",
         firstName: "Invited",
-        role: "USER",
+        roles: ["USER"],
       });
 
       expect(status).toBe(201);
@@ -71,7 +71,7 @@ describe.skipIf(!hasDb)("account management", () => {
       const { status, body } = await as(admin).call("POST", "/api/admin/users", {
         email: "bounced@test.example",
         firstName: "Bounced",
-        role: "USER",
+        roles: ["USER"],
       });
 
       expect(status).toBe(201);
@@ -83,7 +83,7 @@ describe.skipIf(!hasDb)("account management", () => {
         email: "New.Person@Test.Example",
         firstName: "New",
         lastName: "Person",
-        role: "USER",
+        roles: ["USER"],
       });
 
       expect(status).toBe(201);
@@ -98,7 +98,7 @@ describe.skipIf(!hasDb)("account management", () => {
       const { body } = await as(admin).call("POST", "/api/admin/users", {
         email: "boris@test.example",
         firstName: "Boris",
-        role: "USER",
+        roles: ["USER"],
         familyId,
       });
 
@@ -114,7 +114,7 @@ describe.skipIf(!hasDb)("account management", () => {
       const { status } = await as(admin).call("POST", "/api/admin/users", {
         email: "nope@test.example",
         firstName: "Nope",
-        role: "USER",
+        roles: ["USER"],
         familyId: foreignFamily,
       });
       expect(status).toBe(404);
@@ -124,12 +124,12 @@ describe.skipIf(!hasDb)("account management", () => {
       await as(admin).call("POST", "/api/admin/users", {
         email: "dup@test.example",
         firstName: "Dup",
-        role: "USER",
+        roles: ["USER"],
       });
       const { status, body } = await as(admin).call("POST", "/api/admin/users", {
         email: "dup@test.example",
         firstName: "Dup",
-        role: "USER",
+        roles: ["USER"],
       });
       expect(status).toBe(409);
       expect(body.error).toMatch(/already has an account/i);
@@ -143,7 +143,7 @@ describe.skipIf(!hasDb)("account management", () => {
           email: "super-with-parish@test.example",
           firstName: "Super",
           lastName: "Parishioner",
-          role: "SUPER_ADMIN",
+          roles: ["SUPER_ADMIN"],
           organizationId: orgId,
         }
       );
@@ -157,7 +157,7 @@ describe.skipIf(!hasDb)("account management", () => {
       const { body } = await as(superAdmin).call("POST", `/api/admin/users?orgId=${orgId}`, {
         email: "super2@test.example",
         firstName: "Super",
-        role: "SUPER_ADMIN",
+        roles: ["SUPER_ADMIN"],
         organizationId: null,
       });
       expect(body.organizationId).toBeNull();
@@ -168,7 +168,7 @@ describe.skipIf(!hasDb)("account management", () => {
       const { status, body } = await as(superAdmin).call(
         "POST",
         `/api/admin/users?orgId=${otherOrgId}`,
-        { email: "viewed@test.example", firstName: "Viewed", role: "USER" }
+        { email: "viewed@test.example", firstName: "Viewed", roles: ["USER"] }
       );
       expect(status).toBe(201);
       expect(body.organizationId).toBe(otherOrgId);
@@ -179,7 +179,7 @@ describe.skipIf(!hasDb)("account management", () => {
         const { status } = await as(superAdmin).call("POST", `/api/admin/users?orgId=${orgId}`, {
           email: `elsewhere-${role.toLowerCase()}@test.example`,
           firstName: "Elsewhere",
-          role,
+          roles: [role],
           organizationId: otherOrgId,
         });
         expect(status).toBe(400);
@@ -244,15 +244,68 @@ describe.skipIf(!hasDb)("account management", () => {
       const { status, body } = await as(admin).call(
         "PATCH",
         `/api/admin/users/${target.appUserId}`,
-        { role: "ADMIN" }
+        { roles: ["ADMIN"] }
       );
       expect(status).toBe(200);
-      expect(body.role).toBe("ADMIN");
+      expect(body.roles).toEqual(["ADMIN"]);
+    });
+
+    it("gives someone both prayer request admin and Friends list sender", async () => {
+      const { status, body } = await as(admin).call(
+        "PATCH",
+        `/api/admin/users/${target.appUserId}`,
+        { roles: ["FRIEND_LIST_SENDER", "PRAYER_REQUEST_ADMIN"] }
+      );
+      expect(status).toBe(200);
+      expect(body.roles).toEqual(["PRAYER_REQUEST_ADMIN", "FRIEND_LIST_SENDER"]);
+
+      // And they hold both privileges at once.
+      const me = await as(target).call("GET", "/api/me");
+      expect(me.body.appUser.roles).toEqual(["PRAYER_REQUEST_ADMIN", "FRIEND_LIST_SENDER"]);
+      expect((await as(target).call("GET", "/api/prayer-requests/pending")).status).toBe(200);
+    });
+
+    it("refuses roles that cannot be combined", async () => {
+      for (const roles of [
+        ["ADMIN", "PRAYER_REQUEST_ADMIN"],
+        ["USER", "FRIEND_LIST_SENDER"],
+        ["ADMIN", "SUPER_ADMIN"],
+        [],
+      ]) {
+        const { status } = await as(admin).call("PATCH", `/api/admin/users/${target.appUserId}`, {
+          roles,
+        });
+        expect(status).toBe(400);
+      }
+    });
+
+    it("is backed by a database constraint on the combinations", async () => {
+      await expect(
+        db().query(
+          "update app_users set roles = array['ADMIN', 'FRIEND_LIST_SENDER'] where id = $1",
+          [target.appUserId]
+        )
+      ).rejects.toThrow(/app_users_roles_valid/);
+      await expect(
+        db().query("update app_users set roles = array['NOT_A_ROLE'] where id = $1", [
+          target.appUserId,
+        ])
+      ).rejects.toThrow(/app_users_roles_valid/);
+    });
+
+    it("invites someone straight into both middle-rung roles", async () => {
+      const { status, body } = await as(admin).call("POST", "/api/admin/users", {
+        email: "both@test.example",
+        firstName: "Both",
+        roles: ["PRAYER_REQUEST_ADMIN", "FRIEND_LIST_SENDER"],
+      });
+      expect(status).toBe(201);
+      expect(body.roles).toEqual(["PRAYER_REQUEST_ADMIN", "FRIEND_LIST_SENDER"]);
     });
 
     it("stops an admin promoting anyone to super admin", async () => {
       const { status } = await as(admin).call("PATCH", `/api/admin/users/${target.appUserId}`, {
-        role: "SUPER_ADMIN",
+        roles: ["SUPER_ADMIN"],
       });
       expect(status).toBe(403);
     });
@@ -310,7 +363,7 @@ describe.skipIf(!hasDb)("account management", () => {
       const { status } = await as(superAdmin).call(
         "PATCH",
         `/api/admin/users/${other.appUserId}?orgId=${orgId}`,
-        { role: "ADMIN" }
+        { roles: ["ADMIN"] }
       );
       expect(status).toBe(404);
     });
@@ -543,8 +596,8 @@ describe.skipIf(!hasDb)("account management", () => {
     /** An account exactly as POST /api/admin/users leaves it: sub already stored. */
     async function invitedRow(email: string, sub: string): Promise<void> {
       await db().query(
-        `insert into app_users (cognito_sub, email, role, organization_id, status)
-         values ($1, $2, 'USER', $3, 'INVITED')`,
+        `insert into app_users (cognito_sub, email, roles, organization_id, status)
+         values ($1, $2, array['USER'], $3, 'INVITED')`,
         [sub, email, orgId]
       );
     }
@@ -592,8 +645,8 @@ describe.skipIf(!hasDb)("account management", () => {
 
     it("does not resurrect a disabled account", async () => {
       await db().query(
-        `insert into app_users (cognito_sub, email, role, organization_id, status)
-         values ('sub-disabled', 'disabled@test.example', 'USER', $1, 'DISABLED')`,
+        `insert into app_users (cognito_sub, email, roles, organization_id, status)
+         values ('sub-disabled', 'disabled@test.example', array['USER'], $1, 'DISABLED')`,
         [orgId]
       );
 
@@ -671,8 +724,8 @@ describe.skipIf(!hasDb)("account management", () => {
 
     it("does not count a disabled account's refused call", async () => {
       await db().query(
-        `insert into app_users (cognito_sub, email, role, organization_id, status)
-         values ('sub-disabled', 'disabled@test.example', 'USER', $1, 'DISABLED')`,
+        `insert into app_users (cognito_sub, email, roles, organization_id, status)
+         values ('sub-disabled', 'disabled@test.example', array['USER'], $1, 'DISABLED')`,
         [orgId]
       );
 
@@ -695,8 +748,8 @@ describe.skipIf(!hasDb)("account management", () => {
       // with no cognito_sub, because the database is private and the row has to
       // arrive with the migrations.
       await db().query(
-        `insert into app_users (email, role, organization_id, status)
-         values ('bootstrap@test.example', 'SUPER_ADMIN', null, 'INVITED')`
+        `insert into app_users (email, roles, organization_id, status)
+         values ('bootstrap@test.example', array['SUPER_ADMIN'], null, 'INVITED')`
       );
 
       const { status, body } = await client(db(), {
@@ -705,7 +758,7 @@ describe.skipIf(!hasDb)("account management", () => {
       }).call("GET", "/api/me");
 
       expect(status).toBe(200);
-      expect(body.appUser.role).toBe("SUPER_ADMIN");
+      expect(body.appUser.roles).toEqual(["SUPER_ADMIN"]);
       expect(body.appUser.status).toBe("ACTIVE");
 
       const { rows } = await db().query<{ cognito_sub: string }>(
@@ -716,8 +769,8 @@ describe.skipIf(!hasDb)("account management", () => {
 
     it("refuses to bind when the email is not verified", async () => {
       await db().query(
-        `insert into app_users (email, role, organization_id, status)
-         values ('unverified@test.example', 'SUPER_ADMIN', null, 'INVITED')`
+        `insert into app_users (email, roles, organization_id, status)
+         values ('unverified@test.example', array['SUPER_ADMIN'], null, 'INVITED')`
       );
 
       const { status } = await client(db(), {

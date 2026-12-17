@@ -27,6 +27,8 @@ interface MeContextValue {
   isSuperAdmin: boolean;
   /** PRAYER_REQUEST_ADMIN and above; may approve or reject prayer requests. */
   canApprovePrayerRequests: boolean;
+  /** FRIEND_LIST_SENDER and above; may send a group message to the Friends list. */
+  canSendToFriends: boolean;
   /** The organization the UI is currently showing. */
   organizationId: string | null;
   /**
@@ -133,12 +135,13 @@ export function MeProvider({ children }: { children: ReactNode }) {
       loading: query.isPending,
       error: query.error ? (query.error.message ?? "Could not load your account") : null,
       reload,
-      isAdmin: me?.appUser.role === "ADMIN" || me?.appUser.role === "SUPER_ADMIN",
-      isSuperAdmin: me?.appUser.role === "SUPER_ADMIN",
       // Through the shared helper rather than another hand-written comparison:
       // this is the same ladder `requireRole` climbs on the server, and the
       // point of `hasRole` is that there is only one of it.
-      canApprovePrayerRequests: me ? hasRole(me.appUser.role, "PRAYER_REQUEST_ADMIN") : false,
+      isAdmin: me ? hasRole(me.appUser.roles, "ADMIN") : false,
+      isSuperAdmin: me?.appUser.roles.includes("SUPER_ADMIN") ?? false,
+      canApprovePrayerRequests: me ? hasRole(me.appUser.roles, "PRAYER_REQUEST_ADMIN") : false,
+      canSendToFriends: me ? hasRole(me.appUser.roles, "FRIEND_LIST_SENDER") : false,
       organizationId: me?.organization?.id ?? null,
       mapViewEnabled: me?.mapViewEnabled ?? false,
       friendsListCount: me?.friendsListCount ?? 0,

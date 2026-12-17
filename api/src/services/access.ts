@@ -91,29 +91,30 @@ export function assertCanEditFamily(
  */
 export function assertCanManageAccount(
   caller: Caller,
-  target: { role: Role },
+  target: { roles: Role[] },
   action: "change" | "delete" = "change"
 ): void {
-  if (target.role === "SUPER_ADMIN" && !caller.isSuperAdmin) {
+  if (target.roles.includes("SUPER_ADMIN") && !caller.isSuperAdmin) {
     throw new HTTPException(403, { message: `Only a super admin can ${action} a super admin` });
   }
 }
 
 /**
  * Which roles a caller may hand out. An admin may create admins, prayer
- * request admins and users inside their own organization; only a super admin
- * may mint another super admin, or place someone in a different organization.
+ * request admins, Friends list senders and users inside their own
+ * organization; only a super admin may mint another super admin, or place
+ * someone in a different organization.
  *
- * PRAYER_REQUEST_ADMIN needs no arm of its own: it is a member with one extra
- * privilege, so the rule that covers USER and ADMIN covers it too. Spelling it
- * out would only invite the two to drift apart.
+ * The middle-rung roles need no arm of their own: each is a member with one
+ * extra privilege, so the rule that covers USER and ADMIN covers them too.
+ * Whether the set itself is allowed is `rolesSchema`'s job, not this one's.
  */
 export function assertCanGrantRole(
   caller: Caller,
-  role: Role,
+  roles: readonly Role[],
   organizationId: string | null
 ): void {
-  if (role === "SUPER_ADMIN") {
+  if (roles.includes("SUPER_ADMIN")) {
     if (!caller.isSuperAdmin) {
       throw new HTTPException(403, { message: "Only a super admin can create a super admin" });
     }

@@ -55,7 +55,7 @@ export function groupMentionsSubselect(body: string, organizationId: string, app
              cross join (
                select exists (
                         select 1 from app_users au
-                         where au.id = ${appUserId} and au.role in ('ADMIN', 'SUPER_ADMIN')
+                         where au.id = ${appUserId} and au.roles && array['ADMIN', 'SUPER_ADMIN']
                       ) as is_admin
              ) viewer
              left join groups g on g.id = ids.id and g.organization_id = ${organizationId}

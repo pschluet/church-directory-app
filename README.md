@@ -108,13 +108,16 @@ Accounts are invite-only, created by a parish administrator.
   transaction commits before the Cognito user is deleted, because the reverse order can
   leave an account row whose `cognito_sub` names a user that no longer exists — it looks
   intact, can never sign in, and `bindByEmail` will not re-bind it.
-- **Roles:** Super Admin, Admin, Prayer Request Admin and User, stored in Postgres rather
-  than in Cognito groups — a group cannot express which organization an admin is scoped to.
-  They form a hierarchy rather than a set of independent permissions, and the ladder is
-  written once, in `hasRole` (`api/src/types.ts`), so `requireRole` on the server and the
-  guards in the SPA cannot disagree about it. A Prayer Request Admin is a member with one
-  extra privilege and sits between User and Admin, which is why an Admin can review prayer
-  requests without being granted anything.
+- **Roles:** Super Admin, Admin, Prayer Request Admin, Friends List Sender and User, stored
+  in Postgres (`app_users.roles`) rather than in Cognito groups — a group cannot express which
+  organization an admin is scoped to. They form a hierarchy rather than a set of independent
+  permissions, and the ladder is written once, in `hasRole` (`api/src/types.ts`), so
+  `requireRole` on the server and the guards in the SPA cannot disagree about it. A Prayer
+  Request Admin (reviews prayer requests) and a Friends List Sender (may email a group
+  message to the Friends list) are each a member with one extra privilege, sharing the rung
+  between User and Admin — which is why an Admin has both without being granted anything.
+  Those two are the only roles that can be held together (`isValidRoleSet`, and a CHECK
+  constraint in `V45__multiple_roles.sql`); every other account has exactly one role.
 - **Notifications:** two things, deliberately separate. A bell in the nav counts rows in a
   `notifications` table, one per recipient per event, fanned out in the same transaction
   that posts a prayer request — so "unread" is a fact about a person, which a

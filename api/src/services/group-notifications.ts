@@ -1,4 +1,4 @@
-import { rolesAtLeast } from "../types";
+import { rolesGranting } from "../types";
 import type { Queryable } from "../db";
 import { one } from "../db";
 import type { GroupNotificationExceptionDto, GroupNotificationPref } from "../types";
@@ -192,7 +192,7 @@ export async function fanOutGroupEventChange(
  *
  * Both, deliberately -- "a group admin may be the problem"
  * (requirements/groups-plan.md), so reporting must not depend entirely on the
- * person it might be about. `rolesAtLeast("ADMIN")` keeps the parish half of
+ * person it might be about. `rolesGranting("ADMIN")` keeps the parish half of
  * this tied to the one hierarchy definition in types.ts rather than a second
  * copy of it.
  */
@@ -217,7 +217,7 @@ export async function fanOutGroupPostReport(
        left join group_members gm on gm.group_id = $1 and gm.app_user_id = u.id
       where u.organization_id = $2
         and u.status = 'ACTIVE'
-        and (gm.role = 'ADMIN' or u.role = any($5::text[]))
+        and (gm.role = 'ADMIN' or u.roles && $5::text[])
         and u.id is distinct from $4::uuid
      on conflict do nothing
      returning app_user_id`,
@@ -226,7 +226,7 @@ export async function fanOutGroupPostReport(
       options.organizationId,
       options.groupPostId,
       options.reporterAppUserId,
-      rolesAtLeast("ADMIN"),
+      rolesGranting("ADMIN"),
     ]
   );
   return rows.map((row) => row.app_user_id);

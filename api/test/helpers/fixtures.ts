@@ -48,6 +48,8 @@ export async function createUser(
   options: {
     organizationId: string | null;
     role?: Role;
+    /** Overrides `role`, for the middle-rung pair. */
+    roles?: Role[];
     email?: string;
     firstName?: string;
     lastName?: string | null;
@@ -56,15 +58,15 @@ export async function createUser(
     agreedToGroupGuidelines?: boolean;
   }
 ): Promise<CreatedUser> {
-  const role = options.role ?? "USER";
+  const roles = options.roles ?? [options.role ?? "USER"];
   const email =
-    options.email ?? `${role.toLowerCase()}-${Date.now()}-${Math.random()}@test.example`;
+    options.email ?? `${roles.join("-").toLowerCase()}-${Date.now()}-${Math.random()}@test.example`;
   const cognitoSub = `sub-${email}`;
 
   const { rows: userRows } = await db.query<{ id: string }>(
-    `insert into app_users (cognito_sub, email, role, organization_id, status)
+    `insert into app_users (cognito_sub, email, roles, organization_id, status)
      values ($1, $2, $3, $4, 'ACTIVE') returning id`,
-    [cognitoSub, email, role, options.organizationId]
+    [cognitoSub, email, roles, options.organizationId]
   );
   const appUserId = userRows[0]!.id;
   if (options.agreedToGroupGuidelines ?? true) {
