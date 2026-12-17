@@ -687,7 +687,7 @@ describe("GroupDetail", () => {
       stub();
       renderPage();
       await openPlus();
-      await userEvent.click(screen.getByRole("menuitem", { name: "Also Send to Friends List" }));
+      await userEvent.click(screen.getByRole("menuitem", { name: "Send to Friends list" }));
 
       // The reminder says who will get it, and that it is words only.
       const status = await screen.findByText("Also emailing the Friends list");
@@ -722,7 +722,7 @@ describe("GroupDetail", () => {
       stub();
       renderPage();
       await openPlus();
-      await userEvent.click(screen.getByRole("menuitem", { name: "Also Send to Friends List" }));
+      await userEvent.click(screen.getByRole("menuitem", { name: "Send to Friends list" }));
       expect(await screen.findByText(/1 person outside the app/)).toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "Don’t send to Friends list" }));
       expect(screen.queryByText("Also emailing the Friends list")).toBeNull();
