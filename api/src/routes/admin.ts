@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { requireOrganizationId, requireRole, type AppEnv } from "../auth";
 import { one, type Queryable } from "../db";
@@ -9,12 +9,16 @@ import { applyEmailChange, assertEmailAvailable } from "../services/email-change
 import { clearInheritanceFor } from "../services/inheritance";
 import { inviteAccount } from "../services/invitations";
 import { setAccountOrganization } from "../services/membership";
+import { loadGroupMemberships, setGroupNotificationPref } from "../services/group-notifications";
+import { loadPreferences, saveSwitches } from "../services/notification-preferences";
 import { deletePhoto } from "../photos";
 import {
+  adminNotificationPreferencesUpdateSchema,
   fullName,
   inviteUserSchema,
   updateUserSchema,
   uuidSchema,
+  type AdminNotificationPreferencesDto,
   type AppUserDto,
   type DirectoryRequestDto,
 } from "../types";
@@ -387,6 +391,75 @@ routes.put("/users/:id/email", async (c) => {
     toEmail: email,
   });
   return c.json({ id, email });
+});
+
+/**
+ * Somebody's notification settings, as an administrator sees them from People
+ * & Accounts -- for the member who cannot find Settings, or asks for help with
+ * it. The same switches the member's own page writes (services/
+ * notification-preferences.ts), plus every group they are in. Push is not here:
+ * it is a subscription held by each of their browsers, which nobody else can
+ * create.
+ *
+ * Bounded like the other account routes: only accounts in the parish being
+ * viewed, and an admin may not touch a super admin.
+ */
+async function loadManagedAccount(c: Context<AppEnv>, id: string): Promise<{ id: string }> {
+  const target = await one<{
+    id: string;
+    roles: AppUserDto["roles"];
+    organization_id: string | null;
+  }>(c.get("db"), "select id, roles, organization_id from app_users where id = $1", [id]);
+  if (!target || target.organization_id !== requireOrganizationId(c)) {
+    throw new HTTPException(404, { message: "Account not found" });
+  }
+  assertCanManageAccount(c.get("caller"), target);
+  return target;
+}
+
+async function loadAdminPreferences(
+  db: Queryable,
+  appUserId: string
+): Promise<AdminNotificationPreferencesDto> {
+  const { groupExceptions: _exceptions, ...switches } = await loadPreferences(db, appUserId);
+  return { ...switches, groups: await loadGroupMemberships(db, appUserId) };
+}
+
+routes.get("/users/:id/notification-preferences", async (c) => {
+  const target = await loadManagedAccount(c, uuidSchema.parse(c.req.param("id")));
+  return c.json(await loadAdminPreferences(c.get("db"), target.id));
+});
+
+routes.put("/users/:id/notification-preferences", async (c) => {
+  const caller = c.get("caller");
+  const db = c.get("db");
+  const target = await loadManagedAccount(c, uuidSchema.parse(c.req.param("id")));
+  const { groups = [], ...payload } = adminNotificationPreferencesUpdateSchema.parse(
+    await c.req.json()
+  );
+
+  // Checked before anything is written, so a stale group in the modal (they
+  // left it meanwhile) refuses the whole save rather than half of it.
+  const memberOf = new Set((await loadGroupMemberships(db, target.id)).map((g) => g.groupId));
+  if (groups.some((group) => !memberOf.has(group.groupId))) {
+    throw new HTTPException(400, { message: "They are not a member of that group" });
+  }
+
+  const switches = await saveSwitches(db, target.id, payload);
+  for (const group of groups) {
+    await setGroupNotificationPref(db, target.id, group.groupId, group.notificationPref);
+  }
+
+  // The same action the member's own change records, against their account;
+  // the audit row's actor is what says an administrator made it.
+  await audit(db, caller, {
+    action: "user.changeNotifications",
+    entityType: "appUser",
+    entityId: target.id,
+    changes: groups.length > 0 ? { ...switches, groups } : switches,
+  });
+
+  return c.json(await loadAdminPreferences(db, target.id));
 });
 
 // ---------------------------------------------------------------------------

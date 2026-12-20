@@ -544,6 +544,84 @@ describe("AdminUsers", () => {
       );
     });
 
+    describe("notification settings", () => {
+      const PREFS = {
+        prayerRequests: true,
+        prayerRequestReviews: true,
+        directoryRequests: true,
+        groupNotificationPref: "ALL",
+        emailNotifications: false,
+        groups: [
+          { groupId: "g-1", groupTitle: "Choir", organizationId: "org-1", notificationPref: null },
+          {
+            groupId: "g-2",
+            groupTitle: "Youth",
+            organizationId: "org-1",
+            notificationPref: "NONE",
+          },
+        ],
+      };
+
+      function mockPrefs() {
+        const base = api.getMockImplementation()!;
+        api.mockImplementation((path: string, options?: { method?: string }) => {
+          if (path === "/admin/users/user-1/notification-preferences") {
+            return Promise.resolve(PREFS);
+          }
+          return base(path, options);
+        });
+      }
+
+      it("sets everything at once, sending only the groups that changed", async () => {
+        mockLoad([]);
+        mockPrefs();
+        renderPage();
+
+        await openMenu(/actions for layla haddad/i);
+        await userEvent.click(screen.getByRole("menuitem", { name: /notification settings/i }));
+
+        expect(
+          await screen.findByText(/notification settings for layla haddad/i)
+        ).toBeInTheDocument();
+        // A plain member: neither of the role-only switches.
+        expect(screen.queryByText(/waiting for their approval/i)).toBeNull();
+        expect(screen.queryByText(/added to the directory/i)).toBeNull();
+
+        await userEvent.click(screen.getByLabelText(/new prayer requests/i));
+        await userEvent.click(screen.getByLabelText(/email notifications/i));
+        await userEvent.click(screen.getByRole("combobox", { name: /notifications for choir/i }));
+        await userEvent.click(screen.getByRole("option", { name: /only when they.re mentioned/i }));
+        await userEvent.click(screen.getByRole("button", { name: /^save$/i }));
+
+        await waitFor(() =>
+          expect(api).toHaveBeenCalledWith("/admin/users/user-1/notification-preferences", {
+            method: "PUT",
+            body: {
+              prayerRequests: false,
+              prayerRequestReviews: true,
+              directoryRequests: true,
+              groupNotificationPref: "ALL",
+              emailNotifications: true,
+              groups: [{ groupId: "g-1", notificationPref: "MENTIONS" }],
+            },
+          })
+        );
+      });
+
+      it("shows an administrator's own switches", async () => {
+        const adminUser = { ...USER, roles: ["ADMIN"] } as unknown as AppUserDto;
+        mockLoad([], [], [adminUser]);
+        mockPrefs();
+        renderPage();
+
+        await openMenu(/actions for layla haddad/i);
+        await userEvent.click(screen.getByRole("menuitem", { name: /notification settings/i }));
+
+        expect(await screen.findByText(/waiting for their approval/i)).toBeInTheDocument();
+        expect(screen.getByText(/added to the directory/i)).toBeInTheDocument();
+      });
+    });
+
     it("offers no menu at all when nothing applies", async () => {
       /*
        * An admin can do nothing to a super admin in their own parish -- no role

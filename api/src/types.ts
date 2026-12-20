@@ -1017,6 +1017,46 @@ export interface NotificationPreferencesDto {
   groupExceptions: GroupNotificationExceptionDto[];
 }
 
+/**
+ * An administrator setting somebody else's notifications from People &
+ * Accounts: the same switches as the member's own page, plus any of their
+ * groups at once. A group's `notificationPref` of null puts it back on their
+ * default. Sent whole from a modal, so one save is one audited change.
+ */
+export const adminNotificationPreferencesUpdateSchema = notificationPreferencesSchema.extend({
+  groups: z
+    .array(
+      z.object({
+        groupId: uuidSchema,
+        notificationPref: groupNotificationPrefSchema.nullable(),
+      })
+    )
+    .max(500)
+    .optional(),
+});
+export type AdminNotificationPreferencesUpdate = z.infer<
+  typeof adminNotificationPreferencesUpdateSchema
+>;
+
+/** One group an account belongs to, and its own setting there if it has one. */
+export interface GroupNotificationMembershipDto {
+  groupId: string;
+  groupTitle: string;
+  organizationId: string;
+  /** Null: follows the account's default. */
+  notificationPref: GroupNotificationPref | null;
+}
+
+/**
+ * Everything the admin modal shows: the switches, and every group the account
+ * is in rather than only those with an exception, so an exception can be added
+ * as well as changed.
+ */
+export interface AdminNotificationPreferencesDto
+  extends Omit<NotificationPreferencesDto, "groupExceptions"> {
+  groups: GroupNotificationMembershipDto[];
+}
+
 /** A group whose notification setting differs from the account default. */
 export interface GroupNotificationExceptionDto {
   groupId: string;

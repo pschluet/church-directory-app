@@ -1640,3 +1640,42 @@ export function InfoPopover({
     </span>
   );
 }
+
+/**
+ * A labelled on/off setting.
+ *
+ * A plain checkbox, as on the directory's account-holders filter. Not
+ * `role="switch"`: that overrides the implicit checkbox role and then obliges
+ * us to mirror the state into `aria-checked` by hand, which is a second source
+ * of truth for no gain -- a checkbox already announces "checked", is focusable,
+ * and responds to the space bar.
+ */
+export function Switch({
+  label,
+  hint,
+  checked,
+  disabled = false,
+  onChange,
+}: {
+  label: string;
+  hint?: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+    <label className="flex cursor-pointer items-start justify-between gap-4">
+      <span className="min-w-0">
+        <span className="block font-bold text-ink">{label}</span>
+        {hint && <span className="mt-0.5 block text-sm text-ink-muted">{hint}</span>}
+      </span>
+      <input
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.checked)}
+        className="mt-1 h-5 w-5 shrink-0 accent-primary disabled:opacity-60"
+      />
+    </label>
+  );
+}

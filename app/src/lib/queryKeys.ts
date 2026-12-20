@@ -127,6 +127,9 @@ export const qk = {
   pendingMerges: (orgId: string | null) => [...qk.persons(orgId), "merges", "pending"] as const,
 
   adminUsers: (orgId: string | null) => [...qk.org(orgId), "admin", "users"] as const,
+  /** One account's notification settings, as an administrator edits them. */
+  adminNotificationPreferences: (orgId: string | null, appUserId: string) =>
+    [...qk.org(orgId), "admin", "users", appUserId, "notification-preferences"] as const,
   /** "Request to be added" from the sign-in page, pending for this parish. */
   directoryRequests: (orgId: string | null) =>
     [...qk.org(orgId), "admin", "directory-requests"] as const,
