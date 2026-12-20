@@ -2963,7 +2963,7 @@ export function EventEditForm({
           />
         </Field>
       </div>
-      <Field label="Location" hint="Optional">
+      <Field label="Location" hint="Optional · type a name or “church” to use that address">
         <LocationAutocomplete
           value={location}
           onChange={setLocation}
@@ -3779,7 +3779,7 @@ function EventComposerModal({
             />
           </Field>
         </div>
-        <Field label="Location" hint="Optional">
+        <Field label="Location" hint="Optional · type a name or “church” to use that address">
           <LocationAutocomplete
             value={location}
             onChange={setLocation}

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { APIProvider, useMapsLibrary } from "@vis.gl/react-google-maps";
 import { useMe } from "../context/MeContext";
 import { inputClass } from "./ui";
+import { ChurchGlyphPaths, FamilyGlyphPaths } from "./mapGlyphs";
+import { useTaggedLocations, type TaggedLocation } from "./useTaggedLocations";
 
 /**
  * The street line, with Google's suggestions under it.
@@ -62,9 +64,11 @@ const DEBOUNCE_MS = 250;
  * apart into one that bills per request.
  */
 function PlaceCombobox({
+  places,
   value,
   onChange,
   onSelect,
+  tagLocations = false,
   id,
   autoComplete = "address-line1",
   includedPrimaryTypes,
@@ -97,16 +101,21 @@ function PlaceCombobox({
   commitBeforeFetch?: boolean;
   maxLength?: number;
   listLabel?: string;
-}) {
-  /*
-   * The library's loader, not one of ours. Two separate races came out of a
-   * hand-rolled one -- a missed `load` event that left the field a plain input
-   * forever, and a `load` that fired before `importLibrary` was assigned -- and
-   * both looked exactly like a deployment with no key. `useMapsLibrary` is the
-   * same loader the map page already depends on, and it is shared, so a form
-   * open on top of the map costs no second script.
+  /**
+   * The Places library, or null when there is none -- no key, a blocked script,
+   * or a parish with Map View off. Passed in rather than loaded here so the
+   * event-location field can still be a combobox without Google, offering
+   * parishioners and the church on their own.
    */
-  const places = useMapsLibrary("places");
+  places: google.maps.PlacesLibrary | null;
+  /**
+   * Offer the church and parishioners' homes above Google's suggestions -- an
+   * event at somebody's house, tagged by typing their name. Picking one fills
+   * the box with its name and address and asks Google nothing, so it opens and
+   * closes no billing session.
+   */
+  tagLocations?: boolean;
+}) {
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -152,6 +161,13 @@ function PlaceCombobox({
   const edited = useRef(false);
 
   const query = value.trim();
+
+  // The same two rules as Google's suggestions below: nothing for a value nobody
+  // typed, and nothing for the text a pick just put in the box.
+  const tagged = useTaggedLocations(
+    tagLocations && edited.current && pickedValue.current !== query ? query : "",
+    maxLength
+  );
 
   useEffect(() => {
     if (!places || query.length < MIN_QUERY) {
@@ -250,21 +266,37 @@ function PlaceCombobox({
     [places, onSelect, fields, commitBeforeFetch]
   );
 
+  /**
+   * A parishioner's home or the church. The text is already known, so it goes
+   * straight in -- and the Google session, if one is open, is left alone for
+   * the next search rather than closed with a details call nobody needs.
+   */
+  function chooseTagged(location: TaggedLocation): void {
+    setOpen(false);
+    pickedValue.current = location.fill.trim();
+    onChange(location.fill);
+  }
+
+  // Tagged locations come first in the list, so they take the first indexes.
+  const optionCount = tagged.length + suggestions.length;
+
   function onKeyDown(event: React.KeyboardEvent<HTMLInputElement>): void {
-    if (!open || suggestions.length === 0) return;
+    if (!open || optionCount === 0) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      setActiveIndex((index) => (index + 1) % suggestions.length);
+      setActiveIndex((index) => (index + 1) % optionCount);
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
-      setActiveIndex((index) => (index - 1 + suggestions.length) % suggestions.length);
+      setActiveIndex((index) => (index - 1 + optionCount) % optionCount);
     } else if (event.key === "Enter") {
-      const suggestion = suggestions[activeIndex];
-      if (suggestion) {
+      const taggedLocation = tagged[activeIndex];
+      const suggestion = suggestions[activeIndex - tagged.length];
+      if (taggedLocation || suggestion) {
         // Otherwise Enter submits the form around this field, saving the
         // half-typed address instead of the one just highlighted.
         event.preventDefault();
-        void choose(suggestion);
+        if (taggedLocation) chooseTagged(taggedLocation);
+        else if (suggestion) void choose(suggestion);
       }
     } else if (event.key === "Escape") {
       // Stopped here so it closes the list rather than the Modal the form is
@@ -274,7 +306,7 @@ function PlaceCombobox({
     }
   }
 
-  if (!places) {
+  if (!places && !tagLocations) {
     return (
       <input
         id={id}
@@ -288,7 +320,8 @@ function PlaceCombobox({
     );
   }
 
-  const showList = open && suggestions.length > 0;
+  const showList = open && optionCount > 0;
+  const activeOptionIndex = activeIndex < optionCount ? activeIndex : 0;
 
   return (
     <div ref={boxRef} className="relative">
@@ -305,9 +338,7 @@ function PlaceCombobox({
         aria-expanded={showList}
         aria-controls={listId}
         aria-autocomplete="list"
-        aria-activedescendant={
-          showList && suggestions[activeIndex] ? optionId(activeIndex) : undefined
-        }
+        aria-activedescendant={showList ? optionId(activeOptionIndex) : undefined}
         onFocus={() => setOpen(true)}
         onChange={(event) => {
           edited.current = true;
@@ -325,37 +356,69 @@ function PlaceCombobox({
           aria-label={listLabel}
           className="absolute inset-x-0 z-20 mt-1 max-h-60 overflow-y-auto rounded-md border border-line bg-surface shadow-lg"
         >
-          {suggestions.map((suggestion, index) => (
-            // An option must not be focusable: focus stays on the input and
-            // aria-activedescendant points here, per the WAI-ARIA combobox
-            // pattern -- the same as LookupPicker, for the same reason.
-            // biome-ignore lint/a11y/useFocusableInteractive: see above
+          {tagged.map((location, index) => (
+            // biome-ignore lint/a11y/useFocusableInteractive: see the Google options below
             <div
-              key={suggestion.placeId}
+              key={location.key}
               id={optionId(index)}
               role="option"
-              aria-selected={index === activeIndex}
-              className={`tap-target flex cursor-pointer items-center px-3 py-2 text-sm text-ink ${
-                index === activeIndex ? "bg-surface-muted" : ""
+              aria-selected={index === activeOptionIndex}
+              className={`tap-target flex cursor-pointer items-center gap-2 px-3 py-2 text-sm text-ink ${
+                index === activeOptionIndex ? "bg-surface-muted" : ""
               }`}
-              // On mousedown, not click: click fires after blur, by which point
-              // the list has closed and there is nothing left to hit.
               onMouseDown={(event) => {
                 event.preventDefault();
-                void choose(suggestion);
+                chooseTagged(location);
               }}
               onMouseEnter={() => setActiveIndex(index)}
             >
-              {suggestion.mainText && suggestion.secondaryText ? (
-                <span className="min-w-0">
-                  <span className="font-bold">{suggestion.mainText}</span>{" "}
-                  <span className="text-ink-muted">{suggestion.secondaryText}</span>
-                </span>
-              ) : (
-                suggestion.text
-              )}
+              <svg
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+                className="h-5 w-5 shrink-0 fill-current text-primary"
+              >
+                {location.kind === "church" ? <ChurchGlyphPaths /> : <FamilyGlyphPaths />}
+              </svg>
+              <span className="min-w-0">
+                <span className="font-bold">{location.title}</span>{" "}
+                <span className="text-ink-muted">{location.subtitle}</span>
+              </span>
             </div>
           ))}
+          {suggestions.map((suggestion, googleIndex) => {
+            const index = tagged.length + googleIndex;
+            return (
+              // An option must not be focusable: focus stays on the input and
+              // aria-activedescendant points here, per the WAI-ARIA combobox
+              // pattern -- the same as LookupPicker, for the same reason.
+              // biome-ignore lint/a11y/useFocusableInteractive: see above
+              <div
+                key={suggestion.placeId}
+                id={optionId(index)}
+                role="option"
+                aria-selected={index === activeOptionIndex}
+                className={`tap-target flex cursor-pointer items-center px-3 py-2 text-sm text-ink ${
+                  index === activeOptionIndex ? "bg-surface-muted" : ""
+                }`}
+                // On mousedown, not click: click fires after blur, by which point
+                // the list has closed and there is nothing left to hit.
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                  void choose(suggestion);
+                }}
+                onMouseEnter={() => setActiveIndex(index)}
+              >
+                {suggestion.mainText && suggestion.secondaryText ? (
+                  <span className="min-w-0">
+                    <span className="font-bold">{suggestion.mainText}</span>{" "}
+                    <span className="text-ink-muted">{suggestion.secondaryText}</span>
+                  </span>
+                ) : (
+                  suggestion.text
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
@@ -388,8 +451,10 @@ function AutocompleteField({
     },
     [onChange, onPick]
   );
+  const places = useMapsLibrary("places");
   return (
     <PlaceCombobox
+      places={places}
       value={value}
       onChange={onChange}
       onSelect={onSelect}
@@ -502,16 +567,35 @@ export function AddressAutocomplete(props: {
  */
 const LOCATION_FIELDS = ["formattedAddress", "location", "id"];
 
-function LocationField({
+function LocationField(props: {
+  value: string;
+  onChange: (value: string) => void;
+  maxLength?: number;
+  id?: string;
+}) {
+  /*
+   * The library's loader, not one of ours. Two separate races came out of a
+   * hand-rolled one -- a missed `load` event that left the field a plain input
+   * forever, and a `load` that fired before `importLibrary` was assigned -- and
+   * both looked exactly like a deployment with no key. `useMapsLibrary` is the
+   * same loader the map page already depends on, and it is shared, so a form
+   * open on top of the map costs no second script.
+   */
+  return <LocationCombobox {...props} places={useMapsLibrary("places")} />;
+}
+
+function LocationCombobox({
   value,
   onChange,
   maxLength,
   id,
+  places,
 }: {
   value: string;
   onChange: (value: string) => void;
   maxLength?: number;
   id?: string;
+  places: google.maps.PlacesLibrary | null;
 }) {
   const onSelect = useCallback(
     (_place: google.maps.places.Place | null, suggestion: Suggestion): string => {
@@ -523,9 +607,11 @@ function LocationField({
   );
   return (
     <PlaceCombobox
+      places={places}
       value={value}
       onChange={onChange}
       onSelect={onSelect}
+      tagLocations
       id={id}
       autoComplete="off"
       // No type filter: an event is as likely to be at a hall or a park as at a
@@ -545,8 +631,12 @@ function LocationField({
  * with the place's name -- rather than a structured address: an event's location
  * is read by people, not geocoded. Costs the same as the address field and for
  * the same reason (see the header): the keystrokes ride a session token, and one
- * Essentials-tier details call closes it. Degrades to a plain input exactly as
- * the address field does.
+ * Essentials-tier details call closes it.
+ *
+ * Also offers the church and parishioners' homes, by name, above Google's
+ * suggestions -- "Smith" finds the Smiths' house, "church" finds the church --
+ * and those keep working without Google: a parish with Map View off still gets
+ * a combobox, just one with no places in it.
  */
 export function LocationAutocomplete(props: {
   value: string;
@@ -556,19 +646,7 @@ export function LocationAutocomplete(props: {
 }) {
   const { maps } = useMe();
 
-  if (!maps) {
-    return (
-      <input
-        id={props.id}
-        type="text"
-        className={inputClass}
-        value={props.value}
-        maxLength={props.maxLength}
-        autoComplete="off"
-        onChange={(event) => props.onChange(event.target.value)}
-      />
-    );
-  }
+  if (!maps) return <LocationCombobox {...props} places={null} />;
 
   return (
     <APIProvider apiKey={maps.browserKey}>

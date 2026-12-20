@@ -20,6 +20,13 @@ vi.mock("../src/context/MeContext", () => ({
   useMe: () => maps(),
 }));
 
+/** `/directory/lookup`, behind the event Location field's parishioner suggestions. */
+const apiMock = vi.fn();
+vi.mock("../src/lib/api", async () => {
+  const actual = await vi.importActual<typeof import("../src/lib/api")>("../src/lib/api");
+  return { ...actual, api: (...args: unknown[]) => apiMock(...args) };
+});
+
 /*
  * The library's loader stands in for itself: `APIProvider` renders its children
  * and `useMapsLibrary` hands back whatever `stubPlaces` put on the global. The
@@ -369,6 +376,8 @@ describe("LocationAutocomplete", () => {
   beforeEach(() => {
     tokens = [];
     placeConstructions = [];
+    apiMock.mockReset();
+    apiMock.mockResolvedValue({ people: [], church: null });
     maps.mockReturnValue({ maps: { browserKey: "browser-key", mapId: "map-id" } });
     stubPlaces();
   });
@@ -377,11 +386,13 @@ describe("LocationAutocomplete", () => {
     vi.restoreAllMocks();
   });
 
-  it("is a plain input when this parish has no key", () => {
+  it("stays a combobox, with no Google, when this parish has no key", () => {
+    // Map View off: no places to suggest, but parishioners and the church still
+    // are, so the field keeps its list.
     maps.mockReturnValue({ maps: null });
     render(<LocationAutocomplete value="Hall" onChange={() => {}} maxLength={200} />);
-    expect(screen.getByRole("textbox")).toHaveAttribute("maxlength", "200");
-    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox")).toHaveAttribute("maxlength", "200");
+    expect(fetchSuggestions).not.toHaveBeenCalled();
   });
 
   function Location({ onChange = () => {} }: { onChange?: (value: string) => void }) {
@@ -416,5 +427,142 @@ describe("LocationAutocomplete", () => {
     // displayName is a Place Details Pro field: never asked for.
     expect(fields).not.toContain("displayName");
     expect(fields).toEqual(["formattedAddress", "location", "id"]);
+  });
+});
+
+describe("LocationAutocomplete: tagging the church or a parishioner's home", () => {
+  const SCHLUETER = {
+    addressLine1: "4129 W Newport Ave",
+    addressLine2: null,
+    city: "Chicago",
+    state: "IL",
+    postalCode: "60641",
+    country: null,
+  };
+
+  beforeEach(() => {
+    tokens = [];
+    placeConstructions = [];
+    stubPlaces();
+    maps.mockReturnValue({ maps: { browserKey: "browser-key", mapId: "map-id" } });
+    apiMock.mockReset();
+    apiMock.mockImplementation(async (_path: string, options: { query: { q: string } }) => {
+      if (options.query.q.toLowerCase().startsWith("chu")) {
+        return {
+          people: [],
+          church: {
+            name: "All Saints",
+            address: { ...SCHLUETER, addressLine1: "100 Church St", postalCode: "60601" },
+          },
+        };
+      }
+      return {
+        people: [
+          { id: "1", name: "Paul Schlueter", familyName: "Schlueter", address: SCHLUETER },
+          { id: "2", name: "Anna Schlueter", familyName: "Schlueter", address: SCHLUETER },
+          {
+            id: "3",
+            name: "Ivan Schluet",
+            familyName: null,
+            address: { ...SCHLUETER, addressLine1: "1 Elm St" },
+          },
+        ],
+        church: null,
+      };
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  function Location({ onChange = () => {} }: { onChange?: (value: string) => void }) {
+    const [value, setValue] = useState("");
+    return (
+      <LocationAutocomplete
+        value={value}
+        maxLength={200}
+        onChange={(next) => {
+          setValue(next);
+          onChange(next);
+        }}
+      />
+    );
+  }
+
+  it("asks the directory for people with an address", async () => {
+    render(<Location />);
+    await typeIn("schl");
+    await screen.findByRole("option", { name: /Schlueter Home/ });
+    const [path, options] = apiMock.mock.calls.at(-1)!;
+    expect(path).toBe("/directory/lookup");
+    expect(options.query).toMatchObject({ q: "schl", withAddress: "true" });
+  });
+
+  it("lists one row per household, above Google's suggestions", async () => {
+    render(<Location />);
+    await typeIn("schl");
+    await screen.findByRole("option", { name: /Schlueter Home/ });
+    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(3));
+    const options = screen.getAllByRole("option");
+    expect(options[0]).toHaveTextContent(
+      "Schlueter Home Paul, Anna · 4129 W Newport Ave, Chicago IL 60641"
+    );
+    // Nobody in a family: their own name.
+    expect(options[1]).toHaveTextContent("Ivan Schluet's Home");
+    expect(options[2]).toHaveTextContent("4129 W Newport Ave, Chicago, IL 60641, USA");
+  });
+
+  it("fills the box with the home's name and address, and asks Google nothing", async () => {
+    const onChange = vi.fn();
+    render(<Location onChange={onChange} />);
+    await typeIn("schl");
+    await userEvent.click(await screen.findByRole("option", { name: /Schlueter Home/ }));
+
+    expect(onChange).toHaveBeenLastCalledWith(
+      "Schlueter Home, 4129 W Newport Ave, Chicago IL 60641"
+    );
+    expect(screen.getByRole("combobox")).toHaveValue(
+      "Schlueter Home, 4129 W Newport Ave, Chicago IL 60641"
+    );
+    expect(fetchFields).not.toHaveBeenCalled();
+    // And the list does not reopen over the pick.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("offers the church for 'church'", async () => {
+    const onChange = vi.fn();
+    render(<Location onChange={onChange} />);
+    await typeIn("church");
+    await userEvent.click(await screen.findByRole("option", { name: /All Saints/ }));
+    expect(onChange).toHaveBeenLastCalledWith("All Saints, 100 Church St, Chicago IL 60601");
+  });
+
+  it("picks a highlighted home with Enter", async () => {
+    const onChange = vi.fn();
+    render(<Location onChange={onChange} />);
+    await typeIn("schl");
+    await screen.findByRole("option", { name: /Schlueter Home/ });
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    expect(onChange).toHaveBeenLastCalledWith("Ivan Schluet's Home, 1 Elm St, Chicago IL 60641");
+  });
+
+  it("works with Map View off", async () => {
+    maps.mockReturnValue({ maps: null });
+    const onChange = vi.fn();
+    render(<Location onChange={onChange} />);
+    await typeIn("schl");
+    await userEvent.click(await screen.findByRole("option", { name: /Schlueter Home/ }));
+    expect(onChange).toHaveBeenLastCalledWith(
+      "Schlueter Home, 4129 W Newport Ave, Chicago IL 60641"
+    );
+    expect(fetchSuggestions).not.toHaveBeenCalled();
+  });
+
+  it("does not search a saved location nobody has typed in", async () => {
+    render(<LocationAutocomplete value="Schlueter Home" onChange={() => {}} />);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(apiMock).not.toHaveBeenCalled();
   });
 });

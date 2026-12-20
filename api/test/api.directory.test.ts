@@ -564,5 +564,104 @@ describe.skipIf(!hasDb)("directory browse and search", () => {
         ).toEqual(["Anna Schlueter", "Paul Schlueter"]);
       });
     });
+
+    // Tagging a parishioner's house, or the church, as an event's location.
+    describe("?withAddress", () => {
+      const setChurchAddress = (organizationId: string, line1: string | null) =>
+        db().query(
+          `update organizations
+              set address_line1 = $2, city = 'Chicago', state = 'IL', postal_code = '60601'
+            where id = $1`,
+          [organizationId, line1]
+        );
+
+      it("leaves the address off unless it is asked for", async () => {
+        const { body } = await as(me).call("GET", "/api/directory/lookup?q=Paul");
+        expect(body.people[0].address).toBeUndefined();
+        expect(body).not.toHaveProperty("church");
+      });
+
+      it("carries each person's address and drops anyone without one", async () => {
+        await createNonUserPerson(db(), {
+          organizationId: orgId,
+          familyId: null,
+          firstName: "Paula",
+          lastName: "Homeless",
+        });
+        const { body } = await as(me).call("GET", "/api/directory/lookup?q=Paul&withAddress=true");
+        expect(names(body)).toEqual(["Paul Schlueter"]);
+        expect(body.people[0].address).toEqual({
+          addressLine1: "4129 W Newport Ave",
+          addressLine2: null,
+          city: "Chicago",
+          state: null,
+          postalCode: null,
+          country: null,
+        });
+      });
+
+      it("resolves an address someone inherits", async () => {
+        const child = await createNonUserPerson(db(), {
+          organizationId: orgId,
+          familyId,
+          firstName: "Anna",
+          lastName: "Schlueter",
+        });
+        await setInheritance(db(), child, { address: me.personId! });
+        const { body } = await as(me).call("GET", "/api/directory/lookup?q=Anna&withAddress=true");
+        expect(body.people[0].address.addressLine1).toBe("4129 W Newport Ave");
+      });
+
+      it("offers the church for 'church' or part of its name", async () => {
+        await setChurchAddress(orgId, "100 Church St");
+        for (const q of ["church", "chu", "all", "all%20saints", "saints%20church"]) {
+          const { body } = await as(me).call(
+            "GET",
+            `/api/directory/lookup?q=${q}&withAddress=true`
+          );
+          expect(body.church, q).toEqual({
+            name: "All Saints",
+            address: {
+              addressLine1: "100 Church St",
+              addressLine2: null,
+              city: "Chicago",
+              state: "IL",
+              postalCode: "60601",
+              country: null,
+            },
+          });
+        }
+      });
+
+      it("does not offer the church for anything else, or with no query", async () => {
+        await setChurchAddress(orgId, "100 Church St");
+        for (const q of ["paul", "church%20paul", ""]) {
+          const { body } = await as(me).call(
+            "GET",
+            `/api/directory/lookup?q=${q}&withAddress=true`
+          );
+          expect(body.church, q).toBeNull();
+        }
+      });
+
+      it("does not offer a church with no street address", async () => {
+        await setChurchAddress(orgId, null);
+        const { body } = await as(me).call(
+          "GET",
+          "/api/directory/lookup?q=church&withAddress=true"
+        );
+        expect(body.church).toBeNull();
+      });
+
+      it("offers only the caller's own church", async () => {
+        const otherOrg = await createOrganization(db(), "St George", "st-george");
+        await setChurchAddress(otherOrg, "1 Other Rd");
+        const { body } = await as(me).call(
+          "GET",
+          "/api/directory/lookup?q=george&withAddress=true"
+        );
+        expect(body.church).toBeNull();
+      });
+    });
   });
 });
