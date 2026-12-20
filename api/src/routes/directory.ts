@@ -2,7 +2,15 @@ import { Hono } from "hono";
 import { requireOrganizationId, type AppEnv } from "../auth";
 import { parseLimit } from "./paging";
 import { PERSON_COLUMNS, PERSON_ORDER, toSummaries, type PersonRow } from "../services/persons";
-import { fullName, searchTerms, uuidSchema, type PersonLookupDto } from "../types";
+import type { Queryable } from "../db";
+import {
+  fullName,
+  searchTerms,
+  uuidSchema,
+  type LookupAddressDto,
+  type LookupChurchDto,
+  type PersonLookupDto,
+} from "../types";
 
 /**
  * Browsing and searching the directory.
@@ -205,6 +213,11 @@ routes.get("/lookup", async (c) => {
   if (accounts === "only") conditions.push("r.app_user_id is not null");
   else if (accounts === "none") conditions.push("r.app_user_id is null");
 
+  // Tagging somebody's house as an event's location: only people with a street
+  // line are any use, and each row then carries the address it would fill in.
+  const withAddress = parseFlag(c.req.query("withAddress"));
+  if (withAddress) conditions.push("nullif(trim(r.address_line1), '') is not null");
+
   // Every term must match, so "mar sch" narrows the way it does on the search
   // page. An empty q falls through with no name condition, which leaves the
   // first page showing -- the one thing a plain <select> did well was let you
@@ -218,29 +231,87 @@ routes.get("/lookup", async (c) => {
 
   params.push(limit);
 
-  const { rows } = await db.query<{
-    id: string;
-    first_name: string;
-    last_name: string | null;
-    family_name: string | null;
-  }>(
-    `select r.id, r.first_name, r.last_name, r.family_name
-       from persons_resolved r
-      where r.organization_id = $1
-        and r.deleted_at is null
-        ${conditions.map((condition) => `and ${condition}`).join("\n        ")}
-      ${PERSON_ORDER}
-      limit $${params.length}`,
-    params
-  );
+  const terms = q.split(/\s+/).filter(Boolean).slice(0, 8);
+  const [{ rows }, church] = await Promise.all([
+    db.query<
+      AddressColumns & {
+        id: string;
+        first_name: string;
+        last_name: string | null;
+        family_name: string | null;
+      }
+    >(
+      `select r.id, r.first_name, r.last_name, r.family_name,
+              r.address_line1, r.address_line2, r.city, r.state, r.postal_code, r.country
+         from persons_resolved r
+        where r.organization_id = $1
+          and r.deleted_at is null
+          ${conditions.map((condition) => `and ${condition}`).join("\n          ")}
+        ${PERSON_ORDER}
+        limit $${params.length}`,
+      params
+    ),
+    withAddress ? lookupChurch(db, organizationId, terms) : null,
+  ]);
 
   const people: PersonLookupDto[] = rows.map((row) => ({
     id: row.id,
     name: fullName({ firstName: row.first_name, lastName: row.last_name }),
     familyName: row.family_name,
+    ...(withAddress && row.address_line1 ? { address: toLookupAddress(row) } : {}),
   }));
-  return c.json({ people });
+  return c.json(withAddress ? { people, church } : { people });
 });
+
+interface AddressColumns {
+  address_line1: string | null;
+  address_line2: string | null;
+  city: string | null;
+  state: string | null;
+  postal_code: string | null;
+  country: string | null;
+}
+
+function toLookupAddress(row: AddressColumns): LookupAddressDto {
+  return {
+    addressLine1: row.address_line1 ?? "",
+    addressLine2: row.address_line2,
+    city: row.city,
+    state: row.state,
+    postalCode: row.postal_code,
+    country: row.country,
+  };
+}
+
+/**
+ * The caller's own church, when the query names it.
+ *
+ * Every term has to be found in "church" or in the parish's name, so "chu",
+ * "church" and "all saints" all offer it and "smith" does not. Matched on the
+ * server because the church's address is otherwise readable only by admins
+ * (`GET /organizations/current`), and any member can post an event. An empty
+ * query offers nothing: the list should not lead with the church before anybody
+ * has typed.
+ */
+async function lookupChurch(
+  db: Queryable,
+  organizationId: string,
+  terms: string[]
+): Promise<LookupChurchDto | null> {
+  if (terms.length === 0) return null;
+  const { rows } = await db.query<AddressColumns & { name: string }>(
+    `select name, address_line1, address_line2, city, state, postal_code, country
+       from organizations
+      where id = $1
+        and nullif(trim(address_line1), '') is not null`,
+    [organizationId]
+  );
+  const row = rows[0];
+  if (!row) return null;
+  const haystack = `church ${row.name}`.toLowerCase();
+  if (!terms.every((term) => haystack.includes(term.toLowerCase()))) return null;
+  return { name: row.name, address: toLookupAddress(row) };
+}
 
 /**
  * The type-ahead behind the Occupation field: what other members of this parish

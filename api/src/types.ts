@@ -534,6 +534,32 @@ export interface PersonLookupDto {
   id: string;
   name: string;
   familyName: string | null;
+  /**
+   * Their home address, resolved through inheritance. Only present when the
+   * lookup asked for it (`withAddress=true`), which is what tagging somebody's
+   * house as an event's location needs.
+   */
+  address?: LookupAddressDto;
+}
+
+/** The six address columns, as an event-location suggestion carries them. */
+export interface LookupAddressDto {
+  addressLine1: string;
+  addressLine2: string | null;
+  city: string | null;
+  state: string | null;
+  postalCode: string | null;
+  country: string | null;
+}
+
+/**
+ * The caller's own church, offered as an event location when the query names it
+ * ("church", or part of the parish's name). Null when it does not match, or the
+ * parish has saved no street address.
+ */
+export interface LookupChurchDto {
+  name: string;
+  address: LookupAddressDto;
 }
 
 /**
