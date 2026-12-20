@@ -162,7 +162,15 @@ routes.put("/preferences", async (c) => {
             -- and saving some other switch while email is on changes nothing.
             email_enabled_at =
               case when $6::boolean and not notification_preferences.email_enabled then now()
-                   else notification_preferences.email_enabled_at end
+                   else notification_preferences.email_enabled_at end,
+            -- The member's own off is what People & Accounts shows as an
+            -- unsubscribe, and their own on takes it back (see
+            -- V47__email_unsubscribed_at.sql). Only on a real on -> off, so
+            -- saving "off" again does not move the date.
+            email_unsubscribed_at =
+              case when $6::boolean then null
+                   when not $6::boolean and notification_preferences.email_enabled then now()
+                   else notification_preferences.email_unsubscribed_at end
      returning ${PREFERENCE_COLUMNS}`,
     [
       caller.appUserId,

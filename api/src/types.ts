@@ -1008,6 +1008,17 @@ export const notificationPreferencesSchema = z.object({
 });
 export type NotificationPreferences = z.infer<typeof notificationPreferencesSchema>;
 
+/**
+ * An administrator setting email notifications for several accounts at once,
+ * from People & Accounts. Only the accounts whose switch changed are sent.
+ */
+export const adminEmailNotificationsSchema = z.object({
+  changes: z
+    .array(z.object({ appUserId: uuidSchema, enabled: z.boolean() }))
+    .min(1)
+    .max(1000),
+});
+
 export interface NotificationPreferencesDto {
   prayerRequests: boolean;
   prayerRequestReviews: boolean;
@@ -2663,6 +2674,22 @@ export interface AppUserDto {
    * if it has never made one.
    */
   lastSeenAt: string | null;
+}
+
+/**
+ * An account as the People & Accounts page lists it: everything the caller's
+ * own `appUser` carries, plus the email switch an administrator can set from
+ * there.
+ */
+export interface AdminUserDto extends AppUserDto {
+  /** Whether notifications are emailed -- `notification_preferences.email_enabled`. */
+  emailNotifications: boolean;
+  /**
+   * When the member last switched email off themselves (Settings, or the link
+   * in an email's footer); null if they never have, or have since switched it
+   * back on. See V47__email_unsubscribed_at.sql.
+   */
+  emailUnsubscribedAt: string | null;
 }
 
 export interface MeDto {

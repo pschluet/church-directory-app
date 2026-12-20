@@ -403,6 +403,116 @@ describe.skipIf(!hasDb)("account management", () => {
    * which is what makes it safe to remove a Person who has a login at all --
    * DELETE /persons/:id refuses exactly that case.
    */
+  describe("setting email notifications in bulk", () => {
+    let alice: CreatedUser;
+    let bob: CreatedUser;
+
+    beforeEach(async () => {
+      alice = await createUser(db(), { organizationId: orgId, email: "alice@test.example" });
+      bob = await createUser(db(), { organizationId: orgId, email: "bob@test.example" });
+    });
+
+    const listed = async (u: CreatedUser) => {
+      const { body } = await as(admin).call("GET", `/api/admin/users?orgId=${orgId}`);
+      return body.users.find((row: any) => row.id === u.appUserId);
+    };
+    const prefs = async (u: CreatedUser) =>
+      (
+        await db().query(
+          `select email_enabled, email_enabled_at, email_unsubscribed_at
+             from notification_preferences where app_user_id = $1`,
+          [u.appUserId]
+        )
+      ).rows[0];
+    const put = (caller: CreatedUser, changes: { appUserId: string; enabled: boolean }[]) =>
+      as(caller).call("PUT", `/api/admin/users/email-notifications?orgId=${orgId}`, { changes });
+
+    it("lists everyone as off until they say otherwise", async () => {
+      expect(await listed(alice)).toMatchObject({
+        emailNotifications: false,
+        emailUnsubscribedAt: null,
+      });
+    });
+
+    it("switches several accounts on and off at once", async () => {
+      const on = await put(admin, [
+        { appUserId: alice.appUserId, enabled: true },
+        { appUserId: bob.appUserId, enabled: true },
+      ]);
+      expect(on.status).toBe(200);
+      expect(on.body.users.map((u: any) => u.emailNotifications)).toEqual([true, true]);
+      // Every other switch keeps its default when the row is created here.
+      const { body } = await as(alice).call("GET", "/api/notifications/preferences");
+      expect(body).toMatchObject({ emailNotifications: true, prayerRequests: true });
+
+      await put(admin, [{ appUserId: bob.appUserId, enabled: false }]);
+      expect((await listed(alice)).emailNotifications).toBe(true);
+      expect((await listed(bob)).emailNotifications).toBe(false);
+    });
+
+    it("restamps when email was switched on only on off -> on", async () => {
+      await put(admin, [{ appUserId: alice.appUserId, enabled: true }]);
+      await db().query(
+        "update notification_preferences set email_enabled_at = '2020-01-01' where app_user_id = $1",
+        [alice.appUserId]
+      );
+      await put(admin, [{ appUserId: alice.appUserId, enabled: true }]);
+      expect((await prefs(alice))!.email_enabled_at.toISOString()).toBe("2020-01-01T00:00:00.000Z");
+    });
+
+    it("shows who switched email off themselves, and never records an admin's off as theirs", async () => {
+      await as(alice).call("PUT", "/api/notifications/preferences", { emailNotifications: true });
+      await as(alice).call("PUT", "/api/notifications/preferences", { emailNotifications: false });
+      expect((await listed(alice)).emailUnsubscribedAt).toEqual(expect.any(String));
+
+      await put(admin, [{ appUserId: bob.appUserId, enabled: true }]);
+      await put(admin, [{ appUserId: bob.appUserId, enabled: false }]);
+      expect((await listed(bob)).emailUnsubscribedAt).toBeNull();
+
+      // Switching them back on is no longer an unsubscribe.
+      await put(admin, [{ appUserId: alice.appUserId, enabled: true }]);
+      expect((await listed(alice)).emailUnsubscribedAt).toBeNull();
+    });
+
+    it("records the one-click unsubscribe link as the member's own", async () => {
+      await put(admin, [{ appUserId: alice.appUserId, enabled: true }]);
+      const { rows } = await db().query(
+        "select email_unsubscribe_token from notification_preferences where app_user_id = $1",
+        [alice.appUserId]
+      );
+      await client(db(), null).call(
+        "POST",
+        `/api/public/email-unsubscribe?token=${rows[0]!.email_unsubscribe_token}`
+      );
+      expect(await listed(alice)).toMatchObject({
+        emailNotifications: false,
+        emailUnsubscribedAt: expect.any(String),
+      });
+    });
+
+    it("changes nothing when one account is in another church", async () => {
+      const elsewhere = await createUser(db(), { organizationId: otherOrgId });
+      const { status } = await put(admin, [
+        { appUserId: alice.appUserId, enabled: true },
+        { appUserId: elsewhere.appUserId, enabled: true },
+      ]);
+      expect(status).toBe(404);
+      expect(await prefs(alice)).toBeUndefined();
+    });
+
+    it("stops an admin changing a super admin, but not a super admin", async () => {
+      const parishSuper = await createUser(db(), { organizationId: orgId, role: "SUPER_ADMIN" });
+      const change = [{ appUserId: parishSuper.appUserId, enabled: true }];
+      expect((await put(admin, change)).status).toBe(403);
+      expect((await put(superAdmin, change)).status).toBe(200);
+    });
+
+    it("is for administrators only", async () => {
+      const { status } = await put(alice, [{ appUserId: alice.appUserId, enabled: true }]);
+      expect(status).toBe(403);
+    });
+  });
+
   describe("deleting an account", () => {
     let target: CreatedUser;
 

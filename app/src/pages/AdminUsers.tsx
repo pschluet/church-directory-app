@@ -8,6 +8,7 @@ import {
   hasRole,
   roleLabel,
   userStatusLabel,
+  type AdminUserDto,
   type AppUserDto,
   type DirectoryRequestDto,
   type FamilySummaryDto,
@@ -140,6 +141,7 @@ export function AdminUsers() {
   const [deleting, setDeleting] = useState<AppUserDto | null>(null);
   const [busy, setBusy] = useState(false);
   const [inviting, setInviting] = useState(false);
+  const [settingEmail, setSettingEmail] = useState(false);
   /*
    * In the URL rather than in state, so the back chevron brings the filtered
    * table back rather than the whole list -- opening somebody's account from a
@@ -211,7 +213,7 @@ export function AdminUsers() {
    */
   const usersQuery = useQuery({
     queryKey: qk.adminUsers(organizationId),
-    queryFn: ({ signal }) => api<{ users: AppUserDto[] }>("/admin/users", { signal }),
+    queryFn: ({ signal }) => api<{ users: AdminUserDto[] }>("/admin/users", { signal }),
   });
 
   const familiesQuery = useQuery({
@@ -501,8 +503,15 @@ export function AdminUsers() {
        * when there are no accounts at all -- which is the one moment inviting
        * someone is the only thing to do.
        */}
-      <div className="mb-3 flex justify-end">
+      <div className="mb-3 flex items-center justify-end gap-2">
         <Button onClick={() => setInviting(true)}>Invite someone</Button>
+        {/*
+         * Things done to the whole list rather than one row of it. Admin and
+         * super admin alike: the page itself is admin-only.
+         */}
+        <MenuButton label="More actions for people and accounts" className="shrink-0">
+          <MenuItem onSelect={() => setSettingEmail(true)}>Email notifications</MenuItem>
+        </MenuButton>
       </div>
 
       {loading ? (
@@ -582,6 +591,18 @@ export function AdminUsers() {
           onInvited={async () => {
             setInviting(false);
             await reload();
+          }}
+        />
+      )}
+
+      {settingEmail && (
+        <EmailNotificationsModal
+          users={users}
+          isSuperAdmin={isSuperAdmin}
+          onClose={() => setSettingEmail(false)}
+          onSaved={async () => {
+            setSettingEmail(false);
+            await queryClient.invalidateQueries({ queryKey: qk.adminUsers(organizationId) });
           }}
         />
       )}
@@ -1276,4 +1297,230 @@ function ChangeEmailModal({
       </form>
     </Modal>
   );
+}
+
+/**
+ * Email notifications for everyone in the parish, on one screen.
+ *
+ * A draft of every account's switch, changed freely here and sent as one
+ * request of just the differences on Save -- so "All on" followed by turning
+ * three people back off is four clicks and one write, not a write per click.
+ *
+ * Someone who switched email off themselves is marked, and "All on" passes
+ * them by: email is opt in for a reason (see V37__email_notifications.sql), and
+ * a bulk switch undoing a member's own "stop" is how a parish's mail ends up
+ * reported as spam. Turning one of them on by hand is still allowed, with a
+ * warning, for the member who asked in person.
+ *
+ * An admin cannot change a super admin's account, here as everywhere else on
+ * this page, so those rows are shown but cannot be ticked.
+ */
+export function EmailNotificationsModal({
+  users,
+  isSuperAdmin,
+  onClose,
+  onSaved,
+}: {
+  users: AdminUserDto[];
+  isSuperAdmin: boolean;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const initial = useMemo(
+    () => new Map(users.map((user) => [user.id, user.emailNotifications ?? false])),
+    [users]
+  );
+  const [draft, setDraft] = useState<Map<string, boolean>>(() => new Map(initial));
+  const [search, setSearch] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const sorted = useMemo(
+    () =>
+      [...users].sort((a, b) =>
+        (a.personName ?? a.email).localeCompare(b.personName ?? b.email, undefined, {
+          sensitivity: "base",
+        })
+      ),
+    [users]
+  );
+  const shown = useMemo(() => {
+    const terms = search.toLowerCase().split(/\s+/).filter(Boolean);
+    if (terms.length === 0) return sorted;
+    return sorted.filter((user) => {
+      const haystack = [user.personName, user.email].filter(Boolean).join(" ").toLowerCase();
+      return terms.every((term) => haystack.includes(term));
+    });
+  }, [sorted, search]);
+
+  const canChange = (user: AdminUserDto) => isSuperAdmin || !user.roles.includes("SUPER_ADMIN");
+  const unsubscribed = (user: AdminUserDto) => Boolean(user.emailUnsubscribedAt);
+
+  const changes = users
+    .filter((user) => draft.get(user.id) !== initial.get(user.id))
+    .map((user) => ({ appUserId: user.id, enabled: draft.get(user.id) ?? false }));
+  const onCount = users.filter((user) => draft.get(user.id)).length;
+  /** Unsubscribed people this draft would switch back on, for the warning. */
+  const resubscribing = users.filter(
+    (user) => unsubscribed(user) && draft.get(user.id) && !initial.get(user.id)
+  );
+  const skippedByAllOn = shown.filter(
+    (user) => canChange(user) && unsubscribed(user) && !draft.get(user.id)
+  ).length;
+
+  function set(ids: string[], enabled: boolean): void {
+    setDraft((prev) => {
+      const next = new Map(prev);
+      for (const id of ids) next.set(id, enabled);
+      return next;
+    });
+  }
+
+  async function save(): Promise<void> {
+    setBusy(true);
+    setError(null);
+    try {
+      await api("/admin/users/email-notifications", { method: "PUT", body: { changes } });
+      await onSaved();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save those changes");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal title="Email notifications" onClose={onClose}>
+      <div className="space-y-4">
+        <p className="text-ink-muted">
+          Whether each person gets an email a few minutes after something arrives in their bell.
+          Switching someone on does not send them anything already there, and they can change it
+          themselves in Settings.
+        </p>
+
+        <SearchField
+          value={search}
+          onChange={setSearch}
+          label="Search people"
+          placeholder="Search name or email…"
+        />
+
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="mr-auto text-sm text-ink-muted" aria-live="polite">
+            {onCount} of {users.length} on
+          </p>
+          <Button
+            variant="ghost"
+            onClick={() =>
+              set(
+                shown.filter((user) => canChange(user) && !unsubscribed(user)).map((u) => u.id),
+                true
+              )
+            }
+          >
+            {search.trim() ? "Turn these on" : "All on"}
+          </Button>
+          <Button
+            variant="ghost"
+            onClick={() =>
+              set(
+                shown.filter(canChange).map((u) => u.id),
+                false
+              )
+            }
+          >
+            {search.trim() ? "Turn these off" : "All off"}
+          </Button>
+        </div>
+        {skippedByAllOn > 0 && (
+          <p className="text-sm text-ink-muted">
+            {search.trim() ? "Turn these on" : "All on"} leaves out{" "}
+            {skippedByAllOn === 1
+              ? "the 1 person who unsubscribed"
+              : `the ${skippedByAllOn} people who unsubscribed`}
+            . Tick them one by one if they have asked to be added back.
+          </p>
+        )}
+
+        {shown.length === 0 ? (
+          <p className="py-6 text-center text-ink-muted">No one matches “{search.trim()}”</p>
+        ) : (
+          <ul className="divide-y divide-line rounded-lg border border-line">
+            {shown.map((user) => {
+              const editable = canChange(user);
+              const checked = draft.get(user.id) ?? false;
+              const changed = checked !== initial.get(user.id);
+              return (
+                <li key={user.id}>
+                  <label
+                    className={`tap-target flex items-center gap-3 px-3 py-2.5 ${
+                      editable ? "cursor-pointer hover:bg-surface-muted" : "opacity-60"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      className="h-5 w-5 shrink-0 accent-primary"
+                      checked={checked}
+                      disabled={!editable || busy}
+                      onChange={(event) => set([user.id], event.target.checked)}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-bold text-ink">
+                        {user.personName ?? user.email}
+                      </span>
+                      <span className="block truncate text-sm text-ink-muted">{user.email}</span>
+                    </span>
+                    <span className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-center">
+                      {unsubscribed(user) && (
+                        <Badge tone="primary">
+                          <span title={new Date(user.emailUnsubscribedAt!).toLocaleString()}>
+                            Unsubscribed {formatShortDate(user.emailUnsubscribedAt!)}
+                          </span>
+                        </Badge>
+                      )}
+                      {!editable && <Badge>Super admin</Badge>}
+                      {changed && <span className="text-xs font-bold text-accent">Changed</span>}
+                    </span>
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        {resubscribing.length > 0 && (
+          <p role="status" className="rounded-md bg-primary/10 p-3 text-sm text-primary">
+            {resubscribing.length === 1
+              ? `${resubscribing[0]!.personName ?? resubscribing[0]!.email} unsubscribed from these emails themselves.`
+              : `${resubscribing.length} of these people unsubscribed from these emails themselves.`}{" "}
+            Only switch them back on if they have asked.
+          </p>
+        )}
+
+        {error && (
+          <p role="alert" className="font-bold text-primary">
+            {error}
+          </p>
+        )}
+
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Button disabled={busy || changes.length === 0} onClick={() => void save()}>
+            {busy
+              ? "Saving…"
+              : changes.length === 0
+                ? "Save changes"
+                : `Save ${changes.length} ${changes.length === 1 ? "change" : "changes"}`}
+          </Button>
+          <Button variant="ghost" onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+/** "Mar 4, 2026" -- when someone unsubscribed; the time is in the badge's title. */
+function formatShortDate(iso: string): string {
+  return new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
 }

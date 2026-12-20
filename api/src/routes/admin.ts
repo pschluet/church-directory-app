@@ -11,10 +11,12 @@ import { inviteAccount } from "../services/invitations";
 import { setAccountOrganization } from "../services/membership";
 import { deletePhoto } from "../photos";
 import {
+  adminEmailNotificationsSchema,
   fullName,
   inviteUserSchema,
   updateUserSchema,
   uuidSchema,
+  type AdminUserDto,
   type AppUserDto,
   type DirectoryRequestDto,
 } from "../types";
@@ -43,6 +45,8 @@ interface AppUserRow {
   first_name: string | null;
   last_name: string | null;
   last_seen_at: Date | null;
+  email_notifications: boolean;
+  email_unsubscribed_at: Date | null;
 }
 
 const APP_USER_SELECT = `
@@ -55,14 +59,18 @@ const APP_USER_SELECT = `
          o.name as organization_name,
          p.id as person_id,
          p.first_name,
-         p.last_name
+         p.last_name,
+         -- No row is every default, and email's default is off.
+         coalesce(np.email_enabled, false) as email_notifications,
+         np.email_unsubscribed_at
     from app_users u
     left join organizations o on o.id = u.organization_id
+    left join notification_preferences np on np.app_user_id = u.id
     -- Resolved, so someone sharing a relative's last name is listed with it.
     left join persons_resolved p on p.app_user_id = u.id and p.deleted_at is null
 `;
 
-function toAppUser(row: AppUserRow): AppUserDto {
+function toAppUser(row: AppUserRow): AdminUserDto {
   return {
     id: row.id,
     email: row.email,
@@ -75,6 +83,8 @@ function toAppUser(row: AppUserRow): AppUserDto {
       ? fullName({ firstName: row.first_name, lastName: row.last_name })
       : null,
     lastSeenAt: row.last_seen_at?.toISOString() ?? null,
+    emailNotifications: row.email_notifications,
+    emailUnsubscribedAt: row.email_unsubscribed_at?.toISOString() ?? null,
   };
 }
 
@@ -128,6 +138,79 @@ routes.post("/users", async (c) => {
 
   const row = await one<AppUserRow>(db, `${APP_USER_SELECT} where u.id = $1`, [created.userId]);
   return c.json(row ? toAppUser(row) : { id: created.userId }, 201);
+});
+
+/**
+ * Email notifications for several accounts at once, from the People & Accounts
+ * page. Only what changed is sent.
+ *
+ * All or nothing: every account must be in the parish being viewed and one the
+ * caller may manage, or none is changed -- the same 404 for another parish's
+ * account and the same refusal for an admin reaching a super admin as the rest
+ * of this file.
+ *
+ * Mirrors the member's own switch (`PUT /notifications/preferences`) in what it
+ * writes: a missing row is created with every other switch at its default, and
+ * `email_enabled_at` is restamped only on off -> on, so switching someone on
+ * never mails what is already in their bell. Unlike the member's own switch it
+ * never records an unsubscribe -- an administrator turning someone off is not
+ * that person asking to stop -- and turning someone on clears one, since it is
+ * no longer what their setting says. The page warns before it does.
+ */
+routes.put("/users/email-notifications", async (c) => {
+  const caller = c.get("caller");
+  const db = c.get("db");
+  const organizationId = requireOrganizationId(c);
+  const { changes } = adminEmailNotificationsSchema.parse(await c.req.json());
+
+  // The last word for an account named twice.
+  const wanted = new Map(changes.map((change) => [change.appUserId, change.enabled]));
+  const ids = [...wanted.keys()];
+
+  const { rows: targets } = await db.query<{
+    id: string;
+    roles: AppUserDto["roles"];
+    organization_id: string | null;
+  }>("select id, roles, organization_id from app_users where id = any($1::uuid[])", [ids]);
+  if (
+    targets.length !== ids.length ||
+    targets.some((target) => target.organization_id !== organizationId)
+  ) {
+    throw new HTTPException(404, { message: "Account not found" });
+  }
+  for (const target of targets) assertCanManageAccount(caller, target);
+
+  await db.transaction(async (tx) => {
+    for (const [appUserId, enabled] of wanted) {
+      await tx.query(
+        `insert into notification_preferences (app_user_id, email_enabled, email_enabled_at)
+         values ($1, $2, case when $2 then now() end)
+         on conflict (app_user_id) do update
+            set email_enabled = $2,
+                email_enabled_at =
+                  case when $2 and not notification_preferences.email_enabled then now()
+                       else notification_preferences.email_enabled_at end,
+                email_unsubscribed_at =
+                  case when $2 then null else notification_preferences.email_unsubscribed_at end`,
+        [appUserId, enabled]
+      );
+    }
+  });
+
+  for (const [appUserId, enabled] of wanted) {
+    await audit(db, caller, {
+      action: "user.changeNotifications",
+      entityType: "appUser",
+      entityId: appUserId,
+      changes: { emailNotifications: enabled, setByAdministrator: true },
+    });
+  }
+
+  const { rows } = await db.query<AppUserRow>(
+    `${APP_USER_SELECT} where u.id = any($1::uuid[]) order by u.email`,
+    [ids]
+  );
+  return c.json({ users: rows.map(toAppUser) });
 });
 
 routes.patch("/users/:id", async (c) => {

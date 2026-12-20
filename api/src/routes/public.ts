@@ -437,7 +437,10 @@ routes.post("/email-unsubscribe", async (c) => {
   if (UUID.test(token)) {
     await c.get("db").query(
       `update notification_preferences
-            set email_enabled = false
+            set email_enabled = false,
+                -- Shown to administrators on People & Accounts, so a bulk
+                -- "all on" does not undo it (V47__email_unsubscribed_at.sql).
+                email_unsubscribed_at = now()
           where email_unsubscribe_token = $1 and email_enabled`,
       [token]
     );

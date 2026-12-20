@@ -1,8 +1,9 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "./utils";
 import type {
+  AdminUserDto,
   AppUserDto,
   DirectoryRequestDto,
   JoinRequestDto,
@@ -836,5 +837,84 @@ describe("AdminUsers last active", () => {
     await user.click(screen.getByRole("combobox", { name: "Sort accounts" }));
     await user.click(await screen.findByRole("option", { name: "Last active: oldest first" }));
     await waitFor(() => expect(names()).toEqual(["Stale Person", "Recent Person", "Never Person"]));
+  });
+});
+
+describe("Email notifications for everyone", () => {
+  const person = (id: string, name: string, extra: Partial<AdminUserDto> = {}) =>
+    ({
+      ...USER,
+      id,
+      email: `${id}@example.com`,
+      personName: name,
+      emailNotifications: false,
+      emailUnsubscribedAt: null,
+      ...extra,
+    }) as AdminUserDto;
+
+  const PEOPLE = [
+    person("anna", "Anna Popov", { emailNotifications: true }),
+    person("boris", "Boris Popov"),
+    person("cara", "Cara Lee", { emailUnsubscribedAt: "2026-11-02T10:00:00.000Z" }),
+    person("dan", "Dan Super", { roles: ["SUPER_ADMIN"] }),
+  ];
+
+  beforeEach(() => {
+    api.mockReset();
+    mockLoad([], [], PEOPLE);
+  });
+
+  async function open() {
+    const user = userEvent.setup();
+    renderWithProviders(<AdminUsers />, { initialEntries: ["/admin/users"] });
+    await screen.findByText("Boris Popov");
+    await user.click(screen.getByRole("button", { name: /more actions for people and accounts/i }));
+    await user.click(screen.getByRole("menuitem", { name: "Email notifications" }));
+    const dialog = await screen.findByRole("dialog", { name: "Email notifications" });
+    return { user, dialog: within(dialog) };
+  }
+
+  const savedChanges = () =>
+    api.mock.calls.find(([path]) => path === "/admin/users/email-notifications")?.[1]?.body.changes;
+
+  it("shows each person's setting and who unsubscribed", async () => {
+    const { dialog } = await open();
+    expect(dialog.getByRole("checkbox", { name: /Anna Popov/ })).toBeChecked();
+    expect(dialog.getByRole("checkbox", { name: /Boris Popov/ })).not.toBeChecked();
+    expect(dialog.getByText(/Unsubscribed/)).toBeInTheDocument();
+    // An admin cannot change a super admin.
+    expect(dialog.getByRole("checkbox", { name: /Dan Super/ })).toBeDisabled();
+    expect(dialog.getByText("1 of 4 on")).toBeInTheDocument();
+  });
+
+  it("turns everyone on but the person who unsubscribed, and saves only the difference", async () => {
+    const { user, dialog } = await open();
+    expect(dialog.getByRole("button", { name: "Save changes" })).toBeDisabled();
+    await user.click(dialog.getByRole("button", { name: "All on" }));
+    expect(dialog.getByRole("checkbox", { name: /Cara Lee/ })).not.toBeChecked();
+    expect(dialog.getByText(/leaves out the 1 person who unsubscribed/)).toBeInTheDocument();
+    await user.click(dialog.getByRole("button", { name: "Save 1 change" }));
+    await waitFor(() => expect(savedChanges()).toEqual([{ appUserId: "boris", enabled: true }]));
+  });
+
+  it("turns everyone off, and one person back on", async () => {
+    const { user, dialog } = await open();
+    await user.click(dialog.getByRole("button", { name: "All off" }));
+    await user.click(dialog.getByRole("checkbox", { name: /Boris Popov/ }));
+    await user.click(dialog.getByRole("button", { name: "Save 2 changes" }));
+    await waitFor(() =>
+      expect(savedChanges()).toEqual([
+        { appUserId: "anna", enabled: false },
+        { appUserId: "boris", enabled: true },
+      ])
+    );
+  });
+
+  it("warns before switching back on someone who unsubscribed", async () => {
+    const { user, dialog } = await open();
+    await user.click(dialog.getByRole("checkbox", { name: /Cara Lee/ }));
+    expect(
+      dialog.getByText(/Cara Lee unsubscribed from these emails themselves/)
+    ).toBeInTheDocument();
   });
 });
