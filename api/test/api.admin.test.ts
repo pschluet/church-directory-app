@@ -592,6 +592,123 @@ describe.skipIf(!hasDb)("account management", () => {
     });
   });
 
+  describe("notification settings", () => {
+    let member: CreatedUser;
+    let groupId: string;
+    let otherGroupId: string;
+
+    beforeEach(async () => {
+      member = await createUser(db(), {
+        organizationId: orgId,
+        email: "member@test.example",
+      });
+      const createGroup = async (title: string) => {
+        const { rows } = await db().query<{ id: string }>(
+          "insert into groups (organization_id, title, created_by_person_id) values ($1, $2, $3) returning id",
+          [orgId, title, member.personId]
+        );
+        return rows[0]!.id;
+      };
+      groupId = await createGroup("Choir");
+      otherGroupId = await createGroup("Youth");
+      await db().query(
+        `insert into group_members (group_id, app_user_id, person_id, notification_pref)
+         values ($1, $2, $3, null)`,
+        [groupId, member.appUserId, member.personId]
+      );
+    });
+
+    const path = (u: CreatedUser) => `/api/admin/users/${u.appUserId}/notification-preferences`;
+
+    it("reads the defaults, with every group they belong to", async () => {
+      const { status, body } = await as(admin).call("GET", path(member));
+
+      expect(status).toBe(200);
+      expect(body).toEqual({
+        prayerRequests: true,
+        prayerRequestReviews: true,
+        directoryRequests: true,
+        groupNotificationPref: "ALL",
+        emailNotifications: false,
+        groups: [{ groupId, groupTitle: "Choir", organizationId: orgId, notificationPref: null }],
+      });
+    });
+
+    it("saves the switches and a group's setting, and audits it against them", async () => {
+      const { status, body } = await as(admin).call("PUT", path(member), {
+        prayerRequests: false,
+        groupNotificationPref: "MENTIONS",
+        emailNotifications: true,
+        groups: [{ groupId, notificationPref: "NONE" }],
+      });
+
+      expect(status).toBe(200);
+      expect(body.prayerRequests).toBe(false);
+      expect(body.groupNotificationPref).toBe("MENTIONS");
+      expect(body.emailNotifications).toBe(true);
+      expect(body.groups[0].notificationPref).toBe("NONE");
+
+      // What the member sees on their own Settings page.
+      const own = await as(member).call("GET", "/api/notifications/preferences");
+      expect(own.body.prayerRequests).toBe(false);
+      expect(own.body.groupExceptions).toEqual([
+        { groupId, groupTitle: "Choir", organizationId: orgId, notificationPref: "NONE" },
+      ]);
+
+      const { rows: stamp } = await db().query<{ at: Date | null }>(
+        "select email_enabled_at as at from notification_preferences where app_user_id = $1",
+        [member.appUserId]
+      );
+      expect(stamp[0]!.at).not.toBeNull();
+
+      const { rows } = await db().query<{ actor_app_user_id: string }>(
+        `select actor_app_user_id from audit_log
+          where entity_id = $1 and action = 'user.changeNotifications'`,
+        [member.appUserId]
+      );
+      expect(rows).toEqual([{ actor_app_user_id: admin.appUserId }]);
+    });
+
+    it("puts a group back on their default", async () => {
+      await as(admin).call("PUT", path(member), {
+        groups: [{ groupId, notificationPref: "NONE" }],
+      });
+      const { body } = await as(admin).call("PUT", path(member), {
+        groups: [{ groupId, notificationPref: null }],
+      });
+      expect(body.groups[0].notificationPref).toBeNull();
+    });
+
+    it("refuses a group they are not in, changing nothing", async () => {
+      const { status } = await as(admin).call("PUT", path(member), {
+        prayerRequests: false,
+        groups: [{ groupId: otherGroupId, notificationPref: "NONE" }],
+      });
+      expect(status).toBe(400);
+      const { body } = await as(admin).call("GET", path(member));
+      expect(body.prayerRequests).toBe(true);
+    });
+
+    it("hides another parish's account", async () => {
+      const elsewhere = await createUser(db(), { organizationId: otherOrgId });
+      expect((await as(admin).call("GET", path(elsewhere))).status).toBe(404);
+      expect((await as(admin).call("PUT", path(elsewhere), { prayerRequests: false })).status).toBe(
+        404
+      );
+    });
+
+    it("does not let an admin change a super admin's", async () => {
+      const parishSuper = await createUser(db(), { organizationId: orgId, role: "SUPER_ADMIN" });
+      const { status } = await as(admin).call("PUT", path(parishSuper), { prayerRequests: false });
+      expect(status).toBe(403);
+    });
+
+    it("is for administrators only", async () => {
+      const { status } = await as(member).call("GET", path(member));
+      expect(status).toBe(403);
+    });
+  });
+
   describe("first sign-in", () => {
     /** An account exactly as POST /api/admin/users leaves it: sub already stored. */
     async function invitedRow(email: string, sub: string): Promise<void> {

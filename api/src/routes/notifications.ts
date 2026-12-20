@@ -8,12 +8,9 @@ import {
   notificationPreferencesSchema,
   notificationsSeenSchema,
   uuidSchema,
-  type GroupNotificationExceptionDto,
-  type GroupNotificationPref,
   type InboxDto,
-  type NotificationPreferencesDto,
 } from "../types";
-import { one, type Queryable } from "../db";
+import { loadPreferences, saveSwitches } from "../services/notification-preferences";
 import { loadGroupExceptions, setGroupNotificationPref } from "../services/group-notifications";
 
 /**
@@ -74,59 +71,6 @@ routes.post("/:id/read", async (c) => {
   return c.json({ cleared });
 });
 
-interface PreferenceRow {
-  prayer_requests: boolean;
-  prayer_request_reviews: boolean;
-  directory_requests: boolean;
-  group_notification_pref: GroupNotificationPref;
-  email_enabled: boolean;
-}
-
-/**
- * No row means every default is on, which is why nothing needed backfilling --
- * except email, which is opt in and so reads as off.
- */
-function toSwitches(
-  row: PreferenceRow | null
-): Pick<
-  NotificationPreferencesDto,
-  | "prayerRequests"
-  | "prayerRequestReviews"
-  | "directoryRequests"
-  | "groupNotificationPref"
-  | "emailNotifications"
-> {
-  return {
-    prayerRequests: row?.prayer_requests ?? true,
-    prayerRequestReviews: row?.prayer_request_reviews ?? true,
-    directoryRequests: row?.directory_requests ?? true,
-    groupNotificationPref: row?.group_notification_pref ?? "ALL",
-    emailNotifications: row?.email_enabled ?? false,
-  };
-}
-
-function toPreferences(
-  row: PreferenceRow | null,
-  groupExceptions: GroupNotificationExceptionDto[]
-): NotificationPreferencesDto {
-  return { ...toSwitches(row), groupExceptions };
-}
-
-const PREFERENCE_COLUMNS =
-  "prayer_requests, prayer_request_reviews, directory_requests, group_notification_pref, email_enabled";
-
-async function loadPreferences(
-  db: Queryable,
-  appUserId: string
-): Promise<NotificationPreferencesDto> {
-  const row = await one<PreferenceRow>(
-    db,
-    `select ${PREFERENCE_COLUMNS} from notification_preferences where app_user_id = $1`,
-    [appUserId]
-  );
-  return toPreferences(row, await loadGroupExceptions(db, appUserId));
-}
-
 routes.get("/preferences", async (c) => {
   const caller = c.get("caller");
   return c.json(await loadPreferences(c.get("db"), caller.appUserId));
@@ -137,42 +81,7 @@ routes.put("/preferences", async (c) => {
   const db = c.get("db");
   const payload = notificationPreferencesSchema.parse(await c.req.json());
 
-  /*
-   * `coalesce` throughout, so a payload naming one switch leaves the others
-   * exactly as they were -- the settings page sends only what the member just
-   * touched, and an absent field must not be read as "off".
-   */
-  const row = await one<PreferenceRow>(
-    db,
-    `insert into notification_preferences
-            (app_user_id, prayer_requests, prayer_request_reviews, directory_requests,
-             group_notification_pref, email_enabled, email_enabled_at)
-     values ($1, coalesce($2, true), coalesce($3, true), coalesce($5, true), coalesce($4, 'ALL'),
-             coalesce($6::boolean, false), case when $6::boolean then now() end)
-     on conflict (app_user_id) do update
-        set prayer_requests = coalesce($2, notification_preferences.prayer_requests),
-            prayer_request_reviews =
-              coalesce($3, notification_preferences.prayer_request_reviews),
-            directory_requests = coalesce($5, notification_preferences.directory_requests),
-            group_notification_pref =
-              coalesce($4, notification_preferences.group_notification_pref),
-            email_enabled = coalesce($6, notification_preferences.email_enabled),
-            -- Restamped only on off -> on: the sender never reaches back past
-            -- this, so switching on does not mail what is already in the bell,
-            -- and saving some other switch while email is on changes nothing.
-            email_enabled_at =
-              case when $6::boolean and not notification_preferences.email_enabled then now()
-                   else notification_preferences.email_enabled_at end
-     returning ${PREFERENCE_COLUMNS}`,
-    [
-      caller.appUserId,
-      payload.prayerRequests ?? null,
-      payload.prayerRequestReviews ?? null,
-      payload.groupNotificationPref ?? null,
-      payload.directoryRequests ?? null,
-      payload.emailNotifications ?? null,
-    ]
-  );
+  const switches = await saveSwitches(db, caller.appUserId, payload);
 
   // Recorded from what the upsert returned, not what was sent: the `coalesce`
   // above means a payload naming one switch leaves the others untouched, and
@@ -183,10 +92,10 @@ routes.put("/preferences", async (c) => {
     action: "user.changeNotifications",
     entityType: "appUser",
     entityId: caller.appUserId,
-    changes: toSwitches(row),
+    changes: switches,
   });
 
-  return c.json(toPreferences(row, await loadGroupExceptions(db, caller.appUserId)));
+  return c.json({ ...switches, groupExceptions: await loadGroupExceptions(db, caller.appUserId) });
 });
 
 /*

@@ -1,13 +1,17 @@
 import { useId, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   COMBINABLE_ROLES,
+  GROUP_NOTIFICATION_PREFS,
+  GROUP_NOTIFICATION_PREF_LABELS,
   ROLES,
   USER_STATUSES,
   hasRole,
   roleLabel,
   userStatusLabel,
+  type AdminNotificationPreferencesDto,
+  type AdminNotificationPreferencesUpdate,
   type AppUserDto,
   type DirectoryRequestDto,
   type FamilySummaryDto,
@@ -33,6 +37,7 @@ import {
   PageHeading,
   Select,
   Spinner,
+  Switch,
   inputClass,
 } from "../components/ui";
 import { Link } from "../components/nav";
@@ -137,6 +142,7 @@ export function AdminUsers() {
   const queryClient = useQueryClient();
   const [moving, setMoving] = useState<AppUserDto | null>(null);
   const [changingEmail, setChangingEmail] = useState<AppUserDto | null>(null);
+  const [editingNotifications, setEditingNotifications] = useState<AppUserDto | null>(null);
   const [deleting, setDeleting] = useState<AppUserDto | null>(null);
   const [busy, setBusy] = useState(false);
   const [inviting, setInviting] = useState(false);
@@ -566,6 +572,7 @@ export function AdminUsers() {
                 onUpdate={update}
                 onMove={setMoving}
                 onChangeEmail={setChangingEmail}
+                onNotifications={setEditingNotifications}
                 onDelete={setDeleting}
               />
             </li>
@@ -609,6 +616,14 @@ export function AdminUsers() {
             setMoving(null);
             await reload();
           }}
+        />
+      )}
+
+      {editingNotifications && (
+        <NotificationSettingsModal
+          user={editingNotifications}
+          organizationId={organizationId}
+          onClose={() => setEditingNotifications(null)}
         />
       )}
 
@@ -793,6 +808,7 @@ function UserActions({
   onUpdate,
   onMove,
   onChangeEmail,
+  onNotifications,
   onDelete,
 }: {
   user: AppUserDto;
@@ -801,6 +817,7 @@ function UserActions({
   onUpdate: (user: AppUserDto, body: Record<string, unknown>) => Promise<void>;
   onMove: (user: AppUserDto) => void;
   onChangeEmail: (user: AppUserDto) => void;
+  onNotifications: (user: AppUserDto) => void;
   onDelete: (user: AppUserDto) => void;
 }) {
   const canManage = isSuperAdmin || !user.roles.includes("SUPER_ADMIN");
@@ -850,6 +867,15 @@ function UserActions({
     !isSelf && canManage && (
       <MenuItem key="change-email" onSelect={() => onChangeEmail(user)}>
         Change sign-in email
+      </MenuItem>
+    ),
+    /*
+     * Offered on your own row as well: it is the same thing Settings does,
+     * just reached from here.
+     */
+    canManage && (
+      <MenuItem key="notifications" onSelect={() => onNotifications(user)}>
+        Notification settings
       </MenuItem>
     ),
     /*
@@ -1275,5 +1301,239 @@ function ChangeEmailModal({
         </div>
       </form>
     </Modal>
+  );
+}
+
+/**
+ * The member's own labels, in the third person -- "Only when I'm mentioned"
+ * reads wrong about somebody else.
+ */
+const GROUP_PREF_LABELS_FOR_THEM: Record<(typeof GROUP_NOTIFICATION_PREFS)[number], string> = {
+  ...GROUP_NOTIFICATION_PREF_LABELS,
+  MENTIONS: "Only when they're mentioned",
+};
+
+const GROUP_PREF_OPTIONS = GROUP_NOTIFICATION_PREFS.map((pref) => ({
+  value: pref,
+  label: GROUP_PREF_LABELS_FOR_THEM[pref],
+}));
+
+/** A group's own setting, or "" for following the account default. */
+type GroupChoice = (typeof GROUP_NOTIFICATION_PREFS)[number] | "";
+
+/**
+ * Somebody else's notification settings, for the member who cannot find
+ * Settings or asks for help with it. The same switches their own page shows
+ * (see Settings.tsx), plus every group they belong to rather than only the
+ * ones that already differ from their default.
+ *
+ * A draft with a Save button, unlike Settings, which saves each switch as it
+ * is touched: here it is somebody else's account, so a change should be one
+ * deliberate act -- and one audited one -- rather than a trail of them.
+ *
+ * Push is not offered: it is a subscription each of their browsers holds, and
+ * only they can grant it.
+ */
+function NotificationSettingsModal({
+  user,
+  organizationId,
+  onClose,
+}: {
+  user: AppUserDto;
+  organizationId: string | null;
+  onClose: () => void;
+}) {
+  const name = user.personName ?? user.email;
+  const query = useQuery({
+    queryKey: qk.adminNotificationPreferences(organizationId, user.id),
+    queryFn: ({ signal }) =>
+      api<AdminNotificationPreferencesDto>(`/admin/users/${user.id}/notification-preferences`, {
+        signal,
+      }),
+    // Always the current settings: they may have changed them since.
+    staleTime: 0,
+  });
+
+  return (
+    <Modal title={`Notification settings for ${name}`} onClose={onClose}>
+      {query.isPending ? (
+        <Spinner label="Loading their settings" />
+      ) : query.error ? (
+        <ErrorNotice message={query.error.message} onRetry={() => void query.refetch()} />
+      ) : (
+        <NotificationSettingsForm
+          user={user}
+          organizationId={organizationId}
+          initial={query.data}
+          onClose={onClose}
+        />
+      )}
+    </Modal>
+  );
+}
+
+function NotificationSettingsForm({
+  user,
+  organizationId,
+  initial,
+  onClose,
+}: {
+  user: AppUserDto;
+  organizationId: string | null;
+  initial: AdminNotificationPreferencesDto;
+  onClose: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [prayerRequests, setPrayerRequests] = useState(initial.prayerRequests);
+  const [prayerRequestReviews, setPrayerRequestReviews] = useState(initial.prayerRequestReviews);
+  const [directoryRequests, setDirectoryRequests] = useState(initial.directoryRequests);
+  const [groupDefault, setGroupDefault] = useState(initial.groupNotificationPref);
+  const [emailNotifications, setEmailNotifications] = useState(initial.emailNotifications);
+  const [groups, setGroups] = useState<Record<string, GroupChoice>>(() =>
+    Object.fromEntries(initial.groups.map((g) => [g.groupId, g.notificationPref ?? ""]))
+  );
+
+  // Only shown to the accounts that would ever get one, as on Settings.
+  const canApprove = hasRole(user.roles, "PRAYER_REQUEST_ADMIN");
+  const isAdmin = hasRole(user.roles, "ADMIN");
+
+  const save = useMutation({
+    mutationFn: (body: AdminNotificationPreferencesUpdate) =>
+      api<AdminNotificationPreferencesDto>(`/admin/users/${user.id}/notification-preferences`, {
+        method: "PUT",
+        body,
+      }),
+    onSuccess: async (updated) => {
+      queryClient.setQueryData(qk.adminNotificationPreferences(organizationId, user.id), updated);
+      // In case it was the administrator's own row.
+      await queryClient.invalidateQueries({ queryKey: qk.notificationPreferences() });
+      onClose();
+    },
+  });
+
+  const defaultLabel = GROUP_PREF_LABELS_FOR_THEM[groupDefault];
+
+  return (
+    <form
+      className="space-y-5"
+      onSubmit={(event) => {
+        event.preventDefault();
+        save.mutate({
+          prayerRequests,
+          prayerRequestReviews,
+          directoryRequests,
+          groupNotificationPref: groupDefault,
+          emailNotifications,
+          // Only the groups that changed, so a save cannot undo a choice they
+          // made in the meantime on a group nobody touched here.
+          groups: initial.groups
+            .filter((g) => (g.notificationPref ?? "") !== groups[g.groupId])
+            .map((g) => ({ groupId: g.groupId, notificationPref: groups[g.groupId] || null })),
+        });
+      }}
+    >
+      <div>
+        <h3 className="mb-2 text-sm font-bold uppercase tracking-wide text-ink-muted">
+          Notify them about
+        </h3>
+        <Switch
+          label="New prayer requests"
+          hint="When somebody's prayer request is posted for the parish to see."
+          checked={prayerRequests}
+          onChange={setPrayerRequests}
+        />
+        {canApprove && (
+          <div className="mt-4 border-t border-line pt-4">
+            <Switch
+              label="Requests waiting for their approval"
+              hint="When a prayer request needs approving before the parish can see it."
+              checked={prayerRequestReviews}
+              onChange={setPrayerRequestReviews}
+            />
+          </div>
+        )}
+        {isAdmin && (
+          <div className="mt-4 border-t border-line pt-4">
+            <Switch
+              label="Requests to be added to the directory"
+              hint="When somebody asks to be added from the sign-in page."
+              checked={directoryRequests}
+              onChange={setDirectoryRequests}
+            />
+          </div>
+        )}
+      </div>
+
+      <div className="border-t border-line pt-5">
+        <h3 className="mb-2 text-sm font-bold uppercase tracking-wide text-ink-muted">
+          Group messages
+        </h3>
+        {/* biome-ignore lint/a11y/noLabelWithoutControl: the control is Select's button */}
+        <label className="block">
+          <span className="block font-bold text-ink">By default, tell them about</span>
+          <Select
+            className="mt-1 sm:max-w-xs"
+            value={groupDefault}
+            onChange={setGroupDefault}
+            options={GROUP_PREF_OPTIONS}
+          />
+        </label>
+
+        {initial.groups.length > 0 ? (
+          <ul className="mt-4 divide-y divide-line rounded-md border border-line">
+            {initial.groups.map((group) => (
+              <li
+                key={group.groupId}
+                className="flex flex-wrap items-center justify-between gap-2 p-3"
+              >
+                <span className="min-w-0 break-words font-bold text-ink">{group.groupTitle}</span>
+                <Select<GroupChoice>
+                  compact
+                  aria-label={`Notifications for ${group.groupTitle}`}
+                  value={groups[group.groupId] ?? ""}
+                  onChange={(choice) =>
+                    setGroups((current) => ({ ...current, [group.groupId]: choice }))
+                  }
+                  options={[
+                    { value: "", label: `Their default (${defaultLabel})` },
+                    ...GROUP_PREF_OPTIONS,
+                  ]}
+                />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-2 text-sm text-ink-muted">They are not in any groups.</p>
+        )}
+      </div>
+
+      <div className="border-t border-line pt-5">
+        <h3 className="mb-2 text-sm font-bold uppercase tracking-wide text-ink-muted">By email</h3>
+        <Switch
+          label="Email notifications"
+          hint={`Sent to ${user.email} a few minutes after something arrives.`}
+          checked={emailNotifications}
+          onChange={setEmailNotifications}
+        />
+        <p className="mt-3 text-sm text-ink-muted">
+          Push notifications are switched on from each of their own devices, in Settings.
+        </p>
+      </div>
+
+      {save.error && (
+        <p role="alert" className="font-bold text-primary">
+          {save.error.message}
+        </p>
+      )}
+
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <Button type="submit" disabled={save.isPending}>
+          {save.isPending ? "Saving…" : "Save"}
+        </Button>
+        <Button variant="ghost" onClick={onClose} disabled={save.isPending}>
+          Cancel
+        </Button>
+      </div>
+    </form>
   );
 }

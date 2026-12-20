@@ -1,7 +1,11 @@
 import { rolesGranting } from "../types";
 import type { Queryable } from "../db";
 import { one } from "../db";
-import type { GroupNotificationExceptionDto, GroupNotificationPref } from "../types";
+import type {
+  GroupNotificationExceptionDto,
+  GroupNotificationMembershipDto,
+  GroupNotificationPref,
+} from "../types";
 
 /**
  * A member's effective preference: their own exception if they have one, else
@@ -272,6 +276,36 @@ export async function loadGroupExceptions(
        from group_members gm
        join groups g on g.id = gm.group_id
       where gm.app_user_id = $1 and gm.notification_pref is not null
+      order by g.title`,
+    [appUserId]
+  );
+  return rows.map((row) => ({
+    groupId: row.group_id,
+    groupTitle: row.title,
+    organizationId: row.organization_id,
+    notificationPref: row.notification_pref,
+  }));
+}
+
+/**
+ * Every group this account belongs to, with its own setting where it has one --
+ * for the administrator's view of somebody's notifications, which has to offer
+ * a group with no exception yet as well as change one that has.
+ */
+export async function loadGroupMemberships(
+  q: Queryable,
+  appUserId: string
+): Promise<GroupNotificationMembershipDto[]> {
+  const { rows } = await q.query<{
+    group_id: string;
+    title: string;
+    organization_id: string;
+    notification_pref: GroupNotificationPref | null;
+  }>(
+    `select gm.group_id, g.title, g.organization_id, gm.notification_pref
+       from group_members gm
+       join groups g on g.id = gm.group_id
+      where gm.app_user_id = $1
       order by g.title`,
     [appUserId]
   );
