@@ -1056,10 +1056,19 @@ export interface AdminNotificationPreferencesDto
   extends Omit<NotificationPreferencesDto, "groupExceptions"> {
   groups: GroupNotificationMembershipDto[];
   /**
-   * How many of their devices have push switched on. Shown, not set: a push
-   * subscription can only be created by the browser that will receive it.
+   * Their devices with push switched on, most recently seen first. Shown, not
+   * set: a push subscription can only be created by the browser that will
+   * receive it.
    */
-  pushDevices: number;
+  pushDevices: PushDeviceDto[];
+}
+
+/** One browser holding a push subscription, named from its user agent. */
+export interface PushDeviceDto {
+  /** "Chrome on Windows", "iPhone" -- see services/user-agent.ts. */
+  device: string;
+  /** Touched each time the app loads there; a stale one is likely gone. */
+  lastSeenAt: string;
 }
 
 /** A group whose notification setting differs from the account default. */

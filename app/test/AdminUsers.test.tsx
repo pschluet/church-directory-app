@@ -560,7 +560,10 @@ describe("AdminUsers", () => {
             notificationPref: "NONE",
           },
         ],
-        pushDevices: 2,
+        pushDevices: [
+          { device: "Chrome on Windows", lastSeenAt: "2026-12-10T00:00:00.000Z" },
+          { device: "iPhone", lastSeenAt: "2026-12-01T00:00:00.000Z" },
+        ],
       };
 
       function mockPrefs() {
@@ -585,7 +588,8 @@ describe("AdminUsers", () => {
           await screen.findByText(/notification settings for layla haddad/i)
         ).toBeInTheDocument();
         // Shown, not offered as a control.
-        expect(screen.getByText("On for 2 devices")).toBeInTheDocument();
+        expect(screen.getByText("Chrome on Windows")).toBeInTheDocument();
+        expect(screen.getByText("iPhone")).toBeInTheDocument();
         expect(screen.queryByRole("checkbox", { name: /push/i })).toBeNull();
         // A plain member: neither of the role-only switches.
         expect(screen.queryByText(/waiting for their approval/i)).toBeNull();

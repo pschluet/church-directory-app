@@ -11,6 +11,7 @@ import { inviteAccount } from "../services/invitations";
 import { setAccountOrganization } from "../services/membership";
 import { loadGroupMemberships, setGroupNotificationPref } from "../services/group-notifications";
 import { loadPreferences, saveSwitches } from "../services/notification-preferences";
+import { describeUserAgent } from "../services/user-agent";
 import { deletePhoto } from "../photos";
 import {
   adminNotificationPreferencesUpdateSchema,
@@ -422,15 +423,18 @@ async function loadAdminPreferences(
   appUserId: string
 ): Promise<AdminNotificationPreferencesDto> {
   const { groupExceptions: _exceptions, ...switches } = await loadPreferences(db, appUserId);
-  const push = await one<{ count: number }>(
-    db,
-    "select count(*)::int as count from push_subscriptions where app_user_id = $1",
+  const { rows: push } = await db.query<{ user_agent: string | null; last_seen_at: Date }>(
+    `select user_agent, last_seen_at from push_subscriptions
+      where app_user_id = $1 order by last_seen_at desc`,
     [appUserId]
   );
   return {
     ...switches,
     groups: await loadGroupMemberships(db, appUserId),
-    pushDevices: push?.count ?? 0,
+    pushDevices: push.map((row) => ({
+      device: describeUserAgent(row.user_agent),
+      lastSeenAt: row.last_seen_at.toISOString(),
+    })),
   };
 }
 

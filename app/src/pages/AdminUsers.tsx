@@ -758,6 +758,11 @@ function DirectoryRequestItem({ requestId, children }: { requestId: string; chil
  * Recorded at most every few minutes (see LAST_SEEN_THROTTLE_MS in
  * api/src/auth.ts), so the exact time is to the minute, not the second.
  */
+/** "Just now" and "Yesterday" read mid-sentence; dates and "3h ago" already do. */
+function lowerRelative(relative: string): string {
+  return relative === "Just now" || relative === "Yesterday" ? relative.toLowerCase() : relative;
+}
+
 function LastSeen({ at }: { at: string | null }) {
   const [exact, setExact] = useState(false);
   if (!at) return <span className="text-sm text-ink-muted">Never active</span>;
@@ -766,12 +771,7 @@ function LastSeen({ at }: { at: string | null }) {
     dateStyle: "medium",
     timeStyle: "short",
   });
-  const relative = formatPostedAt(at);
-  const label = exact
-    ? absolute
-    : relative === "Just now" || relative === "Yesterday"
-      ? relative.toLowerCase()
-      : relative;
+  const label = exact ? absolute : lowerRelative(formatPostedAt(at));
 
   return (
     <button
@@ -1527,21 +1527,30 @@ function NotificationSettingsForm({
         <h3 className="mb-2 text-sm font-bold uppercase tracking-wide text-ink-muted">
           Push notifications
         </h3>
-        <div className="flex items-start justify-between gap-4">
-          <span className="min-w-0">
-            <span className="block font-bold text-ink">
-              {initial.pushDevices > 0
-                ? `On for ${initial.pushDevices} ${initial.pushDevices === 1 ? "device" : "devices"}`
-                : "Off on all their devices"}
-            </span>
-            <span className="mt-0.5 block text-sm text-ink-muted">
-              Only they can change this, from Settings on each phone or computer.
-            </span>
-          </span>
-          <Badge tone={initial.pushDevices > 0 ? "accent" : "neutral"}>
-            {initial.pushDevices > 0 ? "On" : "Off"}
-          </Badge>
-        </div>
+        {initial.pushDevices.length > 0 ? (
+          <ul className="divide-y divide-line rounded-md border border-line">
+            {initial.pushDevices.map((device, index) => (
+              <li
+                // Two of the same browser on two machines share a name.
+                key={`${device.device}-${device.lastSeenAt}-${index}`}
+                className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-3"
+              >
+                <span className="min-w-0 break-words font-bold text-ink">{device.device}</span>
+                <span className="text-sm text-ink-muted">
+                  Last used{" "}
+                  <time dateTime={device.lastSeenAt}>
+                    {lowerRelative(formatPostedAt(device.lastSeenAt))}
+                  </time>
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="font-bold text-ink">Not switched on for any of their devices</p>
+        )}
+        <p className="mt-2 text-sm text-ink-muted">
+          Only they can change this, from Settings on each phone or computer.
+        </p>
       </div>
 
       {save.error && (
