@@ -560,6 +560,10 @@ describe("AdminUsers", () => {
             notificationPref: "NONE",
           },
         ],
+        pushDevices: [
+          { device: "Chrome on Windows", lastSeenAt: "2026-12-10T00:00:00.000Z" },
+          { device: "iPhone", lastSeenAt: "2026-12-01T00:00:00.000Z" },
+        ],
       };
 
       function mockPrefs() {
@@ -583,6 +587,23 @@ describe("AdminUsers", () => {
         expect(
           await screen.findByText(/notification settings for layla haddad/i)
         ).toBeInTheDocument();
+        // Shown, not offered as a control.
+        expect(screen.getByText("Chrome on Windows")).toBeInTheDocument();
+        expect(screen.getByText("iPhone")).toBeInTheDocument();
+        // A tap swaps how long ago for the exact time, as the account's own
+        // last-active line does.
+        const exactIphone = new Date("2026-12-01T00:00:00.000Z").toLocaleString(undefined, {
+          dateStyle: "medium",
+          timeStyle: "short",
+        });
+        const lastUsed = screen.getAllByRole("button", { name: /^last used/i })[1]!;
+        expect(lastUsed).toHaveAttribute("aria-pressed", "false");
+        await userEvent.click(lastUsed);
+        expect(screen.getByRole("button", { name: `Last used ${exactIphone}` })).toHaveAttribute(
+          "aria-pressed",
+          "true"
+        );
+        expect(screen.queryByRole("checkbox", { name: /push/i })).toBeNull();
         // A plain member: neither of the role-only switches.
         expect(screen.queryByText(/waiting for their approval/i)).toBeNull();
         expect(screen.queryByText(/added to the directory/i)).toBeNull();

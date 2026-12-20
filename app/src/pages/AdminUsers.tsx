@@ -758,20 +758,28 @@ function DirectoryRequestItem({ requestId, children }: { requestId: string; chil
  * Recorded at most every few minutes (see LAST_SEEN_THROTTLE_MS in
  * api/src/auth.ts), so the exact time is to the minute, not the second.
  */
-function LastSeen({ at }: { at: string | null }) {
-  const [exact, setExact] = useState(false);
-  if (!at) return <span className="text-sm text-ink-muted">Never active</span>;
+/** "Just now" and "Yesterday" read mid-sentence; dates and "3h ago" already do. */
+function lowerRelative(relative: string): string {
+  return relative === "Just now" || relative === "Yesterday" ? relative.toLowerCase() : relative;
+}
 
+function LastSeen({ at }: { at: string | null }) {
+  if (!at) return <span className="text-sm text-ink-muted">Never active</span>;
+  return <ExactTimeToggle at={at} prefix="Active" />;
+}
+
+/**
+ * "<prefix> 2 hours ago", which a tap turns into the exact date and time and a
+ * second tap turns back -- a hover title alone is no use on a phone. Shared by
+ * an account's last activity and each of their push devices' last use.
+ */
+function ExactTimeToggle({ at, prefix }: { at: string; prefix: string }) {
+  const [exact, setExact] = useState(false);
   const absolute = new Date(at).toLocaleString(undefined, {
     dateStyle: "medium",
     timeStyle: "short",
   });
-  const relative = formatPostedAt(at);
-  const label = exact
-    ? absolute
-    : relative === "Just now" || relative === "Yesterday"
-      ? relative.toLowerCase()
-      : relative;
+  const label = exact ? absolute : lowerRelative(formatPostedAt(at));
 
   return (
     <button
@@ -781,7 +789,9 @@ function LastSeen({ at }: { at: string | null }) {
       onClick={() => setExact((was) => !was)}
       className="text-sm text-ink-muted underline decoration-dotted underline-offset-2 hover:text-accent"
     >
-      <time dateTime={at}>Active {label}</time>
+      <time dateTime={at}>
+        {prefix} {label}
+      </time>
     </button>
   );
 }
@@ -1515,8 +1525,36 @@ function NotificationSettingsForm({
           checked={emailNotifications}
           onChange={setEmailNotifications}
         />
-        <p className="mt-3 text-sm text-ink-muted">
-          Push notifications are switched on from each of their own devices, in Settings.
+      </div>
+
+      {/*
+        Read only: a push subscription is created by the browser that will
+        receive it, after its own permission prompt, so nobody else can switch
+        it on. Still worth showing -- "are they getting these on their phone?"
+        is the first question when somebody says they are not being told.
+      */}
+      <div className="border-t border-line pt-5">
+        <h3 className="mb-2 text-sm font-bold uppercase tracking-wide text-ink-muted">
+          Push notifications
+        </h3>
+        {initial.pushDevices.length > 0 ? (
+          <ul className="divide-y divide-line rounded-md border border-line">
+            {initial.pushDevices.map((device, index) => (
+              <li
+                // Two of the same browser on two machines share a name.
+                key={`${device.device}-${device.lastSeenAt}-${index}`}
+                className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-3"
+              >
+                <span className="min-w-0 break-words font-bold text-ink">{device.device}</span>
+                <ExactTimeToggle at={device.lastSeenAt} prefix="Last used" />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="font-bold text-ink">Not switched on for any of their devices</p>
+        )}
+        <p className="mt-2 text-sm text-ink-muted">
+          Only they can change this, from Settings on each phone or computer.
         </p>
       </div>
 

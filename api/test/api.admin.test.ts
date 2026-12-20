@@ -631,7 +631,36 @@ describe.skipIf(!hasDb)("account management", () => {
         groupNotificationPref: "ALL",
         emailNotifications: false,
         groups: [{ groupId, groupTitle: "Choir", organizationId: orgId, notificationPref: null }],
+        pushDevices: [],
       });
+    });
+
+    it("names each device they have switched push on for, newest first", async () => {
+      const subscribe = (n: number, userAgent: string | null, seen: string) =>
+        db().query(
+          `insert into push_subscriptions
+                  (app_user_id, organization_id, endpoint, p256dh, auth, user_agent, last_seen_at)
+           values ($1, $2, $3, 'key', 'auth', $4, $5::timestamptz)`,
+          [member.appUserId, orgId, `https://push.example/${n}`, userAgent, seen]
+        );
+      await subscribe(
+        1,
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
+        "2026-12-01T00:00:00Z"
+      );
+      await subscribe(
+        2,
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "2026-12-10T00:00:00Z"
+      );
+      await subscribe(3, null, "2026-11-01T00:00:00Z");
+
+      const { body } = await as(admin).call("GET", path(member));
+      expect(body.pushDevices).toEqual([
+        { device: "Chrome on Windows", lastSeenAt: "2026-12-10T00:00:00.000Z" },
+        { device: "iPhone", lastSeenAt: "2026-12-01T00:00:00.000Z" },
+        { device: "Unknown device", lastSeenAt: "2026-11-01T00:00:00.000Z" },
+      ]);
     });
 
     it("saves the switches and a group's setting, and audits it against them", async () => {
