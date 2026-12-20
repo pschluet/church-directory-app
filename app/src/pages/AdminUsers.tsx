@@ -764,9 +764,17 @@ function lowerRelative(relative: string): string {
 }
 
 function LastSeen({ at }: { at: string | null }) {
-  const [exact, setExact] = useState(false);
   if (!at) return <span className="text-sm text-ink-muted">Never active</span>;
+  return <ExactTimeToggle at={at} prefix="Active" />;
+}
 
+/**
+ * "<prefix> 2 hours ago", which a tap turns into the exact date and time and a
+ * second tap turns back -- a hover title alone is no use on a phone. Shared by
+ * an account's last activity and each of their push devices' last use.
+ */
+function ExactTimeToggle({ at, prefix }: { at: string; prefix: string }) {
+  const [exact, setExact] = useState(false);
   const absolute = new Date(at).toLocaleString(undefined, {
     dateStyle: "medium",
     timeStyle: "short",
@@ -781,7 +789,9 @@ function LastSeen({ at }: { at: string | null }) {
       onClick={() => setExact((was) => !was)}
       className="text-sm text-ink-muted underline decoration-dotted underline-offset-2 hover:text-accent"
     >
-      <time dateTime={at}>Active {label}</time>
+      <time dateTime={at}>
+        {prefix} {label}
+      </time>
     </button>
   );
 }
@@ -1536,12 +1546,7 @@ function NotificationSettingsForm({
                 className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-3"
               >
                 <span className="min-w-0 break-words font-bold text-ink">{device.device}</span>
-                <span className="text-sm text-ink-muted">
-                  Last used{" "}
-                  <time dateTime={device.lastSeenAt}>
-                    {lowerRelative(formatPostedAt(device.lastSeenAt))}
-                  </time>
-                </span>
+                <ExactTimeToggle at={device.lastSeenAt} prefix="Last used" />
               </li>
             ))}
           </ul>
