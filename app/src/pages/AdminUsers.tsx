@@ -1515,9 +1515,33 @@ function NotificationSettingsForm({
           checked={emailNotifications}
           onChange={setEmailNotifications}
         />
-        <p className="mt-3 text-sm text-ink-muted">
-          Push notifications are switched on from each of their own devices, in Settings.
-        </p>
+      </div>
+
+      {/*
+        Read only: a push subscription is created by the browser that will
+        receive it, after its own permission prompt, so nobody else can switch
+        it on. Still worth showing -- "are they getting these on their phone?"
+        is the first question when somebody says they are not being told.
+      */}
+      <div className="border-t border-line pt-5">
+        <h3 className="mb-2 text-sm font-bold uppercase tracking-wide text-ink-muted">
+          Push notifications
+        </h3>
+        <div className="flex items-start justify-between gap-4">
+          <span className="min-w-0">
+            <span className="block font-bold text-ink">
+              {initial.pushDevices > 0
+                ? `On for ${initial.pushDevices} ${initial.pushDevices === 1 ? "device" : "devices"}`
+                : "Off on all their devices"}
+            </span>
+            <span className="mt-0.5 block text-sm text-ink-muted">
+              Only they can change this, from Settings on each phone or computer.
+            </span>
+          </span>
+          <Badge tone={initial.pushDevices > 0 ? "accent" : "neutral"}>
+            {initial.pushDevices > 0 ? "On" : "Off"}
+          </Badge>
+        </div>
       </div>
 
       {save.error && (

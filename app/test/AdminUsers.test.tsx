@@ -560,6 +560,7 @@ describe("AdminUsers", () => {
             notificationPref: "NONE",
           },
         ],
+        pushDevices: 2,
       };
 
       function mockPrefs() {
@@ -583,6 +584,9 @@ describe("AdminUsers", () => {
         expect(
           await screen.findByText(/notification settings for layla haddad/i)
         ).toBeInTheDocument();
+        // Shown, not offered as a control.
+        expect(screen.getByText("On for 2 devices")).toBeInTheDocument();
+        expect(screen.queryByRole("checkbox", { name: /push/i })).toBeNull();
         // A plain member: neither of the role-only switches.
         expect(screen.queryByText(/waiting for their approval/i)).toBeNull();
         expect(screen.queryByText(/added to the directory/i)).toBeNull();

@@ -631,7 +631,20 @@ describe.skipIf(!hasDb)("account management", () => {
         groupNotificationPref: "ALL",
         emailNotifications: false,
         groups: [{ groupId, groupTitle: "Choir", organizationId: orgId, notificationPref: null }],
+        pushDevices: 0,
       });
+    });
+
+    it("counts the devices they have switched push on for", async () => {
+      for (const n of [1, 2]) {
+        await db().query(
+          `insert into push_subscriptions (app_user_id, organization_id, endpoint, p256dh, auth)
+           values ($1, $2, $3, 'key', 'auth')`,
+          [member.appUserId, orgId, `https://push.example/${n}`]
+        );
+      }
+      const { body } = await as(admin).call("GET", path(member));
+      expect(body.pushDevices).toBe(2);
     });
 
     it("saves the switches and a group's setting, and audits it against them", async () => {

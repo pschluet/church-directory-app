@@ -1055,6 +1055,11 @@ export interface GroupNotificationMembershipDto {
 export interface AdminNotificationPreferencesDto
   extends Omit<NotificationPreferencesDto, "groupExceptions"> {
   groups: GroupNotificationMembershipDto[];
+  /**
+   * How many of their devices have push switched on. Shown, not set: a push
+   * subscription can only be created by the browser that will receive it.
+   */
+  pushDevices: number;
 }
 
 /** A group whose notification setting differs from the account default. */

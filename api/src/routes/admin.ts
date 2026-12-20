@@ -422,7 +422,16 @@ async function loadAdminPreferences(
   appUserId: string
 ): Promise<AdminNotificationPreferencesDto> {
   const { groupExceptions: _exceptions, ...switches } = await loadPreferences(db, appUserId);
-  return { ...switches, groups: await loadGroupMemberships(db, appUserId) };
+  const push = await one<{ count: number }>(
+    db,
+    "select count(*)::int as count from push_subscriptions where app_user_id = $1",
+    [appUserId]
+  );
+  return {
+    ...switches,
+    groups: await loadGroupMemberships(db, appUserId),
+    pushDevices: push?.count ?? 0,
+  };
 }
 
 routes.get("/users/:id/notification-preferences", async (c) => {
