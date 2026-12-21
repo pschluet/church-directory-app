@@ -10,6 +10,7 @@ import { formatDayLabel, formatEventTimes, formatPostedAt, todayIso } from "../l
 import { useMe } from "../context/MeContext";
 import { Avatar } from "../components/Avatar";
 import { Link } from "../components/nav";
+import { EventLocationLink } from "../components/EventLocationLink";
 import { useNavStack } from "../components/NavStack";
 import { useGroupLive } from "../components/useGroupLive";
 import { Button, ConfirmDialog, ErrorNotice, Spinner, useNow } from "../components/ui";
@@ -34,7 +35,6 @@ import {
   RsvpListModal,
   groupTabPath,
   joinState,
-  mapsSearchUrl,
   rsvpSummary,
   useEventRsvp,
   useEventShare,
@@ -310,14 +310,7 @@ function EventPage({
               </EventMeta>
               {event.location && (
                 <EventMeta icon={PIN_ICON} large>
-                  <a
-                    href={mapsSearchUrl(event.location)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-accent underline-offset-2 hover:underline"
-                  >
-                    {event.location}
-                  </a>
+                  <EventLocationLink location={event.location} />
                 </EventMeta>
               )}
             </div>

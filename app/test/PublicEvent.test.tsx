@@ -167,10 +167,12 @@ describe("PublicEvent: signed out", () => {
       expect.objectContaining({ withOrg: false })
     );
     expect(screen.getByText(new RegExp(formatDayLabel(EVENT_DATE)))).toBeInTheDocument();
-    const where = screen.getByRole("link", { name: "Parish Hall, 12 Elm St" });
+    const where = screen.getByRole("link", { name: "Open Parish Hall, 12 Elm St in Google Maps" });
+    expect(where).toHaveTextContent("Parish Hall, 12 Elm St");
+    // The map is asked for the address; "Parish Hall" alone is not a place.
     expect(where).toHaveAttribute(
       "href",
-      `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent("Parish Hall, 12 Elm St")}`
+      `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent("12 Elm St")}`
     );
     expect(screen.getByText("Hosted by")).toHaveTextContent("Hosted by Hospitality Guild");
     expect(screen.getByText("Bring a dish to share.")).toBeInTheDocument();

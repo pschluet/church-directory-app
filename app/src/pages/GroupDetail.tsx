@@ -62,6 +62,7 @@ import { Avatar } from "../components/Avatar";
 import { LinkifiedText } from "../components/LinkifiedText";
 import { LocationAutocomplete } from "../components/AddressAutocomplete";
 import { Link } from "../components/nav";
+import { EventLocationLink } from "../components/EventLocationLink";
 import { useNavStack } from "../components/NavStack";
 import { TYPING_SIGNAL_INTERVAL_MS, typingLabel, useGroupLive } from "../components/useGroupLive";
 import { useFillViewport } from "../components/useFillViewport";
@@ -4072,11 +4073,6 @@ export const PEOPLE_ICON = (
   <path d="M7 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm6.5.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM1.5 16a5.5 5.5 0 0 1 11 0 .8.8 0 0 1-.8.8H2.3a.8.8 0 0 1-.8-.8Zm11.7.8c.2-.3.3-.5.3-.8 0-1.6-.6-3-1.5-4a4.6 4.6 0 0 1 6.5 4.2.8.8 0 0 1-.8.8h-4.5Z" />
 );
 
-/** A Google Maps search, the same link everywhere an event's location shows. */
-export function mapsSearchUrl(location: string): string {
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(location)}`;
-}
-
 /** Cancelled / Today / Tomorrow / Past, as the card and the event page both show them. */
 export function EventBadges({ eventDate, cancelled }: { eventDate: string; cancelled: boolean }) {
   const past = eventDate < todayIso();
@@ -4173,14 +4169,7 @@ function EventBlock({
           </EventMeta>
           {event.location && (
             <EventMeta icon={PIN_ICON}>
-              <a
-                href={mapsSearchUrl(event.location)}
-                target="_blank"
-                rel="noreferrer"
-                className="text-accent underline-offset-2 hover:underline"
-              >
-                {event.location}
-              </a>
+              <EventLocationLink location={event.location} />
             </EventMeta>
           )}
           {event.description && (

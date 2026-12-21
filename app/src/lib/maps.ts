@@ -97,6 +97,32 @@ export function linkTarget(
   return inPlace ? undefined : "_blank";
 }
 
+/** A comma-separated part that starts with a house number: "4129 W Newport Ave". */
+const STREET_LINE = /^\d+[A-Za-z]?\s+\S/;
+
+/**
+ * What to search a map for, given an event's location as somebody typed or
+ * picked it.
+ *
+ * A location often leads with a name a map has never heard of -- "Schlueter
+ * Home, 4129 W Newport Ave, ..." from tagging a parishioner -- and a search for
+ * the whole string finds nothing. So when a later part starts with a house
+ * number, the search starts there: the address is what a map can place, and
+ * the name is still what the reader sees on the page.
+ *
+ * Anything without a street line ("Parish Hall", "Millennium Park, Chicago")
+ * goes through untouched, as does a location that already starts with one.
+ */
+export function mapsQueryFor(location: string): string {
+  const parts = location.split(",").map((part) => part.trim());
+  const street = parts.findIndex((part, index) => index > 0 && STREET_LINE.test(part));
+  if (street === -1) return location.trim();
+  return parts
+    .slice(street)
+    .filter((part) => part !== "")
+    .join(", ");
+}
+
 /**
  * Where the tap goes.
  *

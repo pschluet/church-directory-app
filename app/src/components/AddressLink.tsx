@@ -33,12 +33,32 @@ const LINK_CLASS =
  * passes Google's own `formatted_address` and skips the assembly. That form is
  * always linkable: a pin exists because the address geocoded.
  */
-type AddressLinkProps = { className?: string } & (
-  | { person: Partial<PersonSummaryDto>; address?: never }
-  | { address: string; person?: never }
+type AddressLinkProps = { className?: string; linkClassName?: string } & (
+  | { person: Partial<PersonSummaryDto>; address?: never; query?: never }
+  | {
+      address: string;
+      person?: never;
+      /**
+       * What to search the map for, when it is not the text shown. An event's
+       * location reads "Schlueter Home, 4129 W Newport Ave, ..." but a map can
+       * only place the address part; see `mapsQueryFor`.
+       */
+      query?: string;
+    }
 );
 
-export function AddressLink({ person, address: given, className = "" }: AddressLinkProps) {
+/**
+ * `linkClassName` replaces the link's own look (a block in the primary colour,
+ * as on a person card) for a caller that sets the address inline in a line of
+ * its own -- an event's location, which reads like the rest of the event.
+ */
+export function AddressLink({
+  person,
+  address: given,
+  query,
+  className = "",
+  linkClassName = LINK_CLASS,
+}: AddressLinkProps) {
   const [choosing, setChoosing] = useState(false);
   const [preferred, setPreferred] = useState(preferredProvider);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -63,7 +83,7 @@ export function AddressLink({ person, address: given, className = "" }: AddressL
    * destination is a `comgooglemaps://` URL, which has nothing to show in a tab.
    */
   const linkFor = (provider: MapsProviderId) => ({
-    href: mapsUrl(provider, address, userAgent, maxTouchPoints),
+    href: mapsUrl(provider, query ?? address, userAgent, maxTouchPoints),
     target: linkTarget(provider, userAgent, maxTouchPoints),
   });
 
@@ -102,7 +122,7 @@ export function AddressLink({ person, address: given, className = "" }: AddressL
         // handed their home address.
         rel="noreferrer"
         aria-label={`Open ${address} in ${MAPS_PROVIDERS[only].label}`}
-        className={`${LINK_CLASS} ${className}`}
+        className={`${linkClassName} ${className}`}
       >
         {text}
       </a>
@@ -125,7 +145,7 @@ export function AddressLink({ person, address: given, className = "" }: AddressL
         aria-expanded={choosing}
         aria-label={`Open ${address} in a maps app`}
         onClick={() => setChoosing(true)}
-        className={`${LINK_CLASS} ${className}`}
+        className={`text-left ${linkClassName} ${className}`}
       >
         {text}
       </button>
