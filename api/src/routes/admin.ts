@@ -9,6 +9,7 @@ import { applyEmailChange, assertEmailAvailable } from "../services/email-change
 import { clearInheritanceFor } from "../services/inheritance";
 import { inviteAccount } from "../services/invitations";
 import { setAccountOrganization } from "../services/membership";
+import { signOutEverywhere } from "../services/sessions";
 import { loadGroupMemberships, setGroupNotificationPref } from "../services/group-notifications";
 import { loadPreferences, saveSwitches } from "../services/notification-preferences";
 import { describeUserAgent } from "../services/user-agent";
@@ -182,6 +183,12 @@ routes.patch("/users/:id", async (c) => {
   if (payload.status !== undefined) {
     sets.push(`status = $${values.length + 1}`);
     values.push(payload.status);
+    // Cognito's AdminDisableUser already revokes the refresh tokens, and the
+    // DISABLED status already refuses every request. This is so that
+    // re-enabling the account later does not bring its old tokens back with it.
+    if (payload.status === "DISABLED" && target.status !== "DISABLED") {
+      sets.push("sessions_revoked_at = now()");
+    }
   }
   if (payload.organizationId === null) {
     // Only a super admin may be parish-less, and their record would then be
@@ -392,6 +399,50 @@ routes.put("/users/:id/email", async (c) => {
     toEmail: email,
   });
   return c.json({ id, email });
+});
+
+/**
+ * Signs somebody out on every device without disabling them -- for a lost or
+ * stolen phone, or a shared computer they left signed in. They can sign
+ * straight back in with a fresh code. See services/sessions.ts.
+ *
+ * Bounded like the other account routes. Not on your own account: Settings
+ * has the same button, and it also signs out the browser it was pressed in.
+ */
+routes.post("/users/:id/sign-out-everywhere", async (c) => {
+  const caller = c.get("caller");
+  const db = c.get("db");
+  const id = uuidSchema.parse(c.req.param("id"));
+
+  const target = await one<{
+    id: string;
+    cognito_sub: string | null;
+    email: string;
+    roles: AppUserDto["roles"];
+    organization_id: string | null;
+  }>(
+    db,
+    "select id, cognito_sub, email::text as email, roles, organization_id from app_users where id = $1",
+    [id]
+  );
+  if (!target || target.organization_id !== requireOrganizationId(c)) {
+    throw new HTTPException(404, { message: "Account not found" });
+  }
+  assertCanManageAccount(caller, target);
+  if (target.id === caller.appUserId) {
+    throw new HTTPException(400, {
+      message: "Use Sign out everywhere in Settings for your own account",
+    });
+  }
+
+  await signOutEverywhere(db, target);
+  await audit(db, caller, {
+    action: "user.signOutEverywhere",
+    entityType: "appUser",
+    entityId: id,
+    changes: {},
+  });
+  return c.body(null, 204);
 });
 
 /**

@@ -180,7 +180,11 @@ describe("ChurchDirectoryStack", () => {
     it("sends that alarm somewhere, which is the part that fails silently", () => {
       // An alarm with no action is indistinguishable from a working one until
       // the day it matters, so assert the wiring and not just the threshold.
-      const alarms = Object.values(template.findResources("AWS::CloudWatch::Alarm"));
+      const alarms = Object.values(
+        template.findResources("AWS::CloudWatch::Alarm", {
+          Properties: { AlarmName: "church-directory-database-storage-low" },
+        })
+      );
       expect(alarms).toHaveLength(1);
       const actions = (alarms[0].Properties as { AlarmActions?: unknown[] }).AlarmActions;
       expect(actions).toHaveLength(1);
@@ -477,6 +481,7 @@ describe("ChurchDirectoryStack", () => {
         "cognito-idp:AdminEnableUser",
         "cognito-idp:AdminSetUserPassword",
         "cognito-idp:AdminUpdateUserAttributes",
+        "cognito-idp:AdminUserGlobalSignOut",
       ]);
       // No wildcard slipped in.
       expect(cognitoActions).not.toContain("cognito-idp:*");
@@ -822,5 +827,122 @@ describe("ChurchDirectoryStack", () => {
       const tags = (bucket.Properties as { Tags?: { Key: string; Value: string }[] }).Tags ?? [];
       expect(tags).toEqual(expect.arrayContaining([{ Key: "Project", Value: "all-saints" }]));
     }
+  });
+
+  describe("security headers", () => {
+    const policyConfig = () => {
+      const policies = Object.values(
+        template.findResources("AWS::CloudFront::ResponseHeadersPolicy")
+      ) as { Properties: { ResponseHeadersPolicyConfig: any } }[];
+      expect(policies).toHaveLength(1);
+      return policies[0]!.Properties.ResponseHeadersPolicyConfig;
+    };
+
+    /** The CSP as one string, with CloudFormation tokens flattened to placeholders. */
+    const csp = (): string => {
+      const value =
+        policyConfig().SecurityHeadersConfig.ContentSecurityPolicy.ContentSecurityPolicy;
+      if (typeof value === "string") return value;
+      // Fn::Join over literal pieces and bucket-name references.
+      const [, parts] = value["Fn::Join"];
+      return parts.map((p: unknown) => (typeof p === "string" ? p : "<token>")).join("");
+    };
+
+    const directive = (name: string): string[] => {
+      const found = csp()
+        .split(";")
+        .map((d) => d.trim())
+        .find((d) => d.startsWith(`${name} `) || d === name);
+      expect(found, `${name} is missing from the CSP`).toBeDefined();
+      return found!.split(/\s+/).slice(1);
+    };
+
+    it("is on every behaviour, the API's included", () => {
+      const distribution = Object.values(
+        template.findResources("AWS::CloudFront::Distribution")
+      )[0] as { Properties: { DistributionConfig: any } };
+      const config = distribution.Properties.DistributionConfig;
+      const behaviours = [config.DefaultCacheBehavior, ...config.CacheBehaviors];
+      expect(behaviours).toHaveLength(4);
+      for (const behaviour of behaviours) {
+        expect(behaviour.ResponseHeadersPolicyId, behaviour.PathPattern ?? "default").toBeDefined();
+      }
+    });
+
+    it("runs no inline or eval'd script, and nothing from an open wildcard", () => {
+      // The point of the policy: a stolen-token script injected into the page
+      // has nowhere to come from.
+      const scripts = directive("script-src");
+      expect(scripts).not.toContain("'unsafe-inline'");
+      expect(scripts).not.toContain("'unsafe-eval'");
+      expect(scripts).not.toContain("*");
+      expect(scripts).not.toContain("https:");
+      expect(scripts).not.toContain("data:");
+      expect(scripts).not.toContain("blob:");
+      expect(directive("object-src")).toEqual(["'none'"]);
+      expect(directive("base-uri")).toEqual(["'self'"]);
+    });
+
+    it("cannot be framed", () => {
+      expect(directive("frame-ancestors")).toEqual(["'none'"]);
+      expect(policyConfig().SecurityHeadersConfig.FrameOptions.FrameOption).toBe("DENY");
+    });
+
+    it("lets the SPA reach Cognito and its own photo bucket, and no other bucket", () => {
+      const connect = directive("connect-src");
+      expect(connect).toContain("https://cognito-idp.us-east-1.amazonaws.com");
+      expect(connect.some((source) => source.includes("<token>"))).toBe(true);
+      expect(
+        connect.some((source) => /\*\.s3|amazonaws\.com$/.test(source) && source.includes("*"))
+      ).toBe(false);
+    });
+
+    it("sends HSTS and the other headers", () => {
+      const headers = policyConfig().SecurityHeadersConfig;
+      expect(headers.StrictTransportSecurity.AccessControlMaxAgeSec).toBeGreaterThanOrEqual(
+        31536000
+      );
+      expect(headers.ContentTypeOptions.Override).toBe(true);
+      expect(headers.ReferrerPolicy.ReferrerPolicy).toBe("strict-origin-when-cross-origin");
+    });
+  });
+
+  describe("security alarms", () => {
+    it("emails every alarm to the one alert topic", () => {
+      const alarms = Object.values(template.findResources("AWS::CloudWatch::Alarm")) as {
+        Properties: { AlarmName: string; AlarmActions: unknown[] };
+      }[];
+      // The storage alarm plus the four security ones -- within the ten free.
+      expect(alarms).toHaveLength(5);
+      const topics = Object.keys(template.findResources("AWS::SNS::Topic"));
+      expect(topics).toHaveLength(1);
+      for (const alarm of alarms) {
+        expect(alarm.Properties.AlarmActions, alarm.Properties.AlarmName).toEqual([
+          { Ref: topics[0] },
+        ]);
+      }
+    });
+
+    it("counts the sign-in log lines the auth Lambda writes", () => {
+      // The strings are a contract with SIGN_IN_LOG_EVENTS in
+      // api/src/auth-challenge.ts.
+      for (const event of ["signin.code_rejected", "signin.code_requested"]) {
+        template.hasResourceProperties("AWS::Logs::MetricFilter", {
+          FilterPattern: `{ $.event = "${event}" }`,
+        });
+      }
+    });
+
+    it("lets the API sign a member out everywhere", () => {
+      template.hasResourceProperties("AWS::IAM::Policy", {
+        PolicyDocument: {
+          Statement: Match.arrayWith([
+            Match.objectLike({
+              Action: Match.arrayWith(["cognito-idp:AdminUserGlobalSignOut"]),
+            }),
+          ]),
+        },
+      });
+    });
   });
 });

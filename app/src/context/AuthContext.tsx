@@ -1,4 +1,12 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { ReactNode } from "react";
 import {
   confirmSignIn,
@@ -9,7 +17,7 @@ import {
 } from "aws-amplify/auth";
 import { Hub } from "aws-amplify/utils";
 import { useQueryClient } from "@tanstack/react-query";
-import { api, DEV_AUTH } from "../lib/api";
+import { api, DEV_AUTH, SIGNED_OUT_EVENT } from "../lib/api";
 import { registeredSubscription } from "../lib/push";
 import { syncAppBadge } from "../lib/appBadge";
 
@@ -40,6 +48,12 @@ interface AuthContextValue {
   /** Back to the email step, e.g. after a typo in the address. */
   restart: () => void;
   signOut: () => Promise<void>;
+  /**
+   * Signs this account out on every phone and computer, this one included
+   * (api/src/services/sessions.ts). Throws if the API refused, in which case
+   * nothing here has changed.
+   */
+  signOutEverywhere: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -178,8 +192,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setError(null);
   }, []);
 
-  const signOut = useCallback(async () => {
-    await unregisterThisDevice();
+  /**
+   * Everything signing out does on this device, after the push subscription
+   * has been dealt with. Shared by the three ways out: the Sign out button,
+   * Sign out everywhere, and the API saying this sign-in is no longer valid.
+   */
+  const clearLocalSession = useCallback(async () => {
     await amplifySignOut();
     setStatus("signedOut");
     setEmail(null);
@@ -213,9 +231,58 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [queryClient]);
 
+  const signOut = useCallback(async () => {
+    await unregisterThisDevice();
+    await clearLocalSession();
+  }, [clearLocalSession]);
+
+  const signOutEverywhere = useCallback(async () => {
+    // The server drops every push subscription the account has, this
+    // device's included, so there is nothing to unregister first.
+    await api("/me/sign-out-everywhere", { method: "POST", withOrg: false });
+    await clearLocalSession();
+  }, [clearLocalSession]);
+
+  /*
+   * Signed out from elsewhere. The token this browser holds still looks valid
+   * to Amplify -- it is the API that knows it was revoked -- so without this
+   * every page would show an error until the token expired up to an hour
+   * later. No push unregister: the server already dropped the subscriptions,
+   * and the call would only 401 again.
+   *
+   * The ref keeps a burst of failing requests, which is what a page load
+   * produces, to one sign-out.
+   */
+  const statusRef = useRef(status);
+  statusRef.current = status;
+  const signingOutRef = useRef(false);
+  useEffect(() => {
+    if (DEV_AUTH) return;
+    const onSignedOut = () => {
+      if (statusRef.current !== "signedIn" || signingOutRef.current) return;
+      signingOutRef.current = true;
+      setError("You have been signed out. Sign in again to continue.");
+      void clearLocalSession().finally(() => {
+        signingOutRef.current = false;
+      });
+    };
+    window.addEventListener(SIGNED_OUT_EVENT, onSignedOut);
+    return () => window.removeEventListener(SIGNED_OUT_EVENT, onSignedOut);
+  }, [clearLocalSession]);
+
   const value = useMemo(
-    () => ({ status, email, error, busy, requestCode, submitCode, restart, signOut }),
-    [status, email, error, busy, requestCode, submitCode, restart, signOut]
+    () => ({
+      status,
+      email,
+      error,
+      busy,
+      requestCode,
+      submitCode,
+      restart,
+      signOut,
+      signOutEverywhere,
+    }),
+    [status, email, error, busy, requestCode, submitCode, restart, signOut, signOutEverywhere]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

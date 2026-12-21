@@ -29,6 +29,28 @@ export const CODE_LENGTH = 6;
 
 const CODE_PREFIX = "CODE-";
 
+/**
+ * What the stack's CloudWatch metric filters count (see the sign-in alarms in
+ * infra/lib/church-directory-stack.ts) -- change one without the other and the
+ * alarm silently stops seeing anything.
+ */
+export const SIGN_IN_LOG_EVENTS = {
+  /** A new code was asked for: an address typed on the sign-in page. */
+  codeRequested: "signin.code_requested",
+  /** A code was typed and it was wrong. */
+  codeRejected: "signin.code_rejected",
+} as const;
+
+/**
+ * One JSON line per event, with nothing else in it. Deliberately no address and
+ * no code: this goes to CloudWatch, and the count is all the alarm needs. An
+ * unknown address is logged like any other -- nobody outside AWS reads these,
+ * and an address being probed is exactly what the alarm is for.
+ */
+function logSignInEvent(event: (typeof SIGN_IN_LOG_EVENTS)[keyof typeof SIGN_IN_LOG_EVENTS]) {
+  console.log(JSON.stringify({ event }));
+}
+
 /** Uniform over 000000-999999; `randomInt` is the CSPRNG, not Math.random. */
 export function generateCode(): string {
   return String(randomInt(0, 10 ** CODE_LENGTH)).padStart(CODE_LENGTH, "0");
@@ -72,6 +94,7 @@ export async function createAuthChallenge(
     : undefined;
 
   const code = previous ?? generateCode();
+  if (!previous) logSignInEvent(SIGN_IN_LOG_EVENTS.codeRequested);
   // An address with no account goes through the same steps, minus the email,
   // so the code screen looks identical either way and nobody can probe which
   // addresses are in the directory. No code it is given will ever match.
@@ -98,6 +121,7 @@ export async function verifyAuthChallenge(
     expected.length === CODE_LENGTH &&
     answer.length === expected.length &&
     timingSafeEqual(answer, expected);
+  if (!event.response.answerCorrect) logSignInEvent(SIGN_IN_LOG_EVENTS.codeRejected);
   return event;
 }
 

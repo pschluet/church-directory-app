@@ -4,6 +4,7 @@ import { confirmSignIn, signIn } from "aws-amplify/auth";
 import type { ReactNode } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { AuthProvider, useAuth } from "../src/context/AuthContext";
+import { SIGNED_OUT_EVENT } from "../src/lib/api";
 import { testQueryClient } from "./utils";
 
 /**
@@ -19,14 +20,24 @@ import { testQueryClient } from "./utils";
 
 const amplifySignOut = vi.fn(() => Promise.resolve());
 const order: string[] = [];
+/** Whether Amplify reports a session on mount; most tests start signed out. */
+const amplifySession = { signedIn: false };
 
 vi.mock("aws-amplify/auth", () => ({
   signOut: () => {
     order.push("amplifySignOut");
     return amplifySignOut();
   },
-  getCurrentUser: () => Promise.reject(new Error("signed out")),
-  fetchAuthSession: () => Promise.resolve({ tokens: undefined }),
+  getCurrentUser: () =>
+    amplifySession.signedIn
+      ? Promise.resolve({ username: "member" })
+      : Promise.reject(new Error("signed out")),
+  fetchAuthSession: () =>
+    Promise.resolve(
+      amplifySession.signedIn
+        ? { tokens: { idToken: { payload: { email: "member@test.example" } } } }
+        : { tokens: undefined }
+    ),
   signIn: vi.fn(),
   confirmSignIn: vi.fn(),
 }));
@@ -181,5 +192,75 @@ describe("sign-in", () => {
 
     expect(result.current.status).toBe("signedOut");
     expect(result.current.error).toMatch(/Ask for a new one/);
+  });
+});
+
+describe("signing out everywhere", () => {
+  beforeEach(() => {
+    order.length = 0;
+    apiMock.mockReset();
+    apiMock.mockResolvedValue(undefined);
+    amplifySignOut.mockClear();
+    registeredSubscription.mockReset();
+    registeredSubscription.mockResolvedValue({ endpoint: ENDPOINT });
+    amplifySession.signedIn = true;
+  });
+
+  it("asks the API, then clears this browser's session", async () => {
+    const { result, clear } = mount();
+    await waitFor(() => expect(result.current.status).toBe("signedIn"));
+
+    await act(() => result.current.signOutEverywhere());
+
+    // One call: the server drops every push subscription itself, this
+    // device's included, so there is no separate DELETE first.
+    expect(apiMock).toHaveBeenCalledExactlyOnceWith("/me/sign-out-everywhere", {
+      method: "POST",
+      withOrg: false,
+    });
+    expect(amplifySignOut).toHaveBeenCalledOnce();
+    expect(clear).toHaveBeenCalled();
+    expect(result.current.status).toBe("signedOut");
+  });
+
+  it("keeps the session when the API refuses", async () => {
+    apiMock.mockRejectedValue(new Error("Something went wrong"));
+    const { result } = mount();
+    await waitFor(() => expect(result.current.status).toBe("signedIn"));
+
+    await expect(act(() => result.current.signOutEverywhere())).rejects.toThrow();
+    expect(amplifySignOut).not.toHaveBeenCalled();
+    expect(result.current.status).toBe("signedIn");
+  });
+
+  it("signs this browser out, once, when the API says its sign-in was revoked", async () => {
+    const { result, clear } = mount();
+    await waitFor(() => expect(result.current.status).toBe("signedIn"));
+
+    // A page load's worth of requests all answering 401 at once.
+    act(() => {
+      window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
+      window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
+      window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
+    });
+
+    await waitFor(() => expect(result.current.status).toBe("signedOut"));
+    expect(amplifySignOut).toHaveBeenCalledOnce();
+    expect(clear).toHaveBeenCalled();
+    expect(result.current.error).toMatch(/you have been signed out/i);
+    // No push DELETE: it would only answer 401 again.
+    expect(apiMock).not.toHaveBeenCalled();
+  });
+
+  it("ignores the event when nobody is signed in", async () => {
+    amplifySession.signedIn = false;
+    const { result } = mount();
+    await waitFor(() => expect(result.current.status).toBe("signedOut"));
+
+    act(() => {
+      window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
+    });
+    expect(amplifySignOut).not.toHaveBeenCalled();
+    expect(result.current.error).toBeNull();
   });
 });

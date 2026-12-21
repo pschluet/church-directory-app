@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { renderWithProviders } from "./utils";
+import { chooseOption, renderWithProviders } from "./utils";
 import type {
   AppUserDto,
   DirectoryRequestDto,
@@ -421,9 +421,13 @@ describe("AdminUsers", () => {
       renderPage();
 
       await openMenu(/actions for layla haddad/i);
-      expect(screen.getByRole("menuitem", { name: /make administrator/i })).toBeInTheDocument();
+      expect(screen.getByRole("menuitem", { name: /manage roles/i })).toBeInTheDocument();
+      expect(screen.getByRole("menuitem", { name: /sign out everywhere/i })).toBeInTheDocument();
       expect(screen.getByRole("menuitem", { name: /^disable$/i })).toBeInTheDocument();
       expect(screen.getByRole("menuitem", { name: /delete permanently/i })).toBeInTheDocument();
+      // The roles are in their own dialog now, not one entry each.
+      expect(screen.queryByRole("menuitem", { name: /make administrator/i })).toBeNull();
+      expect(screen.queryByRole("menuitemcheckbox")).toBeNull();
       // Not a super admin, so no parish move.
       expect(screen.queryByRole("menuitem", { name: /move church/i })).not.toBeInTheDocument();
     });
@@ -443,87 +447,135 @@ describe("AdminUsers", () => {
       );
     });
 
-    it("promotes someone from the menu", async () => {
-      mockLoad([]);
-      renderPage();
+    describe("manage roles", () => {
+      const openRoles = async () => {
+        await openMenu(/actions for layla haddad/i);
+        await userEvent.click(screen.getByRole("menuitem", { name: /manage roles/i }));
+        return screen.findByRole("dialog", { name: /roles for layla haddad/i });
+      };
 
-      await openMenu(/actions for layla haddad/i);
-      await userEvent.click(screen.getByRole("menuitem", { name: /make administrator/i }));
+      it("promotes someone to administrator", async () => {
+        mockLoad([]);
+        renderPage();
 
-      await waitFor(() =>
-        expect(api).toHaveBeenCalledWith("/admin/users/user-1", {
-          method: "PATCH",
-          body: { roles: ["ADMIN"] },
-        })
-      );
-    });
+        const dialog = await openRoles();
+        const save = within(dialog).getByRole("button", { name: /save roles/i });
+        // Nothing changed yet, so nothing to save.
+        expect(save).toBeDisabled();
 
-    it("ticks prayer request admin and Friends list sender on and off independently", async () => {
-      const both = {
-        ...USER,
-        roles: ["PRAYER_REQUEST_ADMIN", "FRIEND_LIST_SENDER"],
-      } as unknown as AppUserDto;
-      mockLoad([], [], [both]);
-      renderPage();
+        await chooseOption(within(dialog).getByRole("combobox", { name: /role/i }), "ADMIN");
+        // An administrator already has both; there is nothing to tick.
+        expect(within(dialog).queryByRole("checkbox")).toBeNull();
+        await userEvent.click(save);
 
-      // Both roles show on the row.
-      expect(await screen.findByText("Prayer request administrator")).toBeInTheDocument();
-      expect(screen.getByText("Friends list sender")).toBeInTheDocument();
-
-      await openMenu(/actions for layla haddad/i);
-      const prayer = screen.getByRole("menuitemcheckbox", {
-        name: /prayer request administrator/i,
+        await waitFor(() =>
+          expect(api).toHaveBeenCalledWith("/admin/users/user-1", {
+            method: "PATCH",
+            body: { roles: ["ADMIN"] },
+          })
+        );
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       });
-      const friends = screen.getByRole("menuitemcheckbox", { name: /friends list sender/i });
-      expect(prayer).toHaveAttribute("aria-checked", "true");
-      expect(friends).toHaveAttribute("aria-checked", "true");
-      expect(screen.getByRole("menuitem", { name: /make member/i })).toBeInTheDocument();
 
-      // Unticking one keeps the other.
-      await userEvent.click(friends);
-      await waitFor(() =>
-        expect(api).toHaveBeenCalledWith("/admin/users/user-1", {
-          method: "PATCH",
-          body: { roles: ["PRAYER_REQUEST_ADMIN"] },
-        })
-      );
+      it("shows a member's middle-rung roles ticked, and changes them independently", async () => {
+        const both = {
+          ...USER,
+          roles: ["PRAYER_REQUEST_ADMIN", "FRIEND_LIST_SENDER"],
+        } as unknown as AppUserDto;
+        mockLoad([], [], [both]);
+        renderPage();
+
+        const dialog = await openRoles();
+        const prayer = within(dialog).getByRole("checkbox", {
+          name: /prayer request administrator/i,
+        });
+        const friends = within(dialog).getByRole("checkbox", { name: /friends list sender/i });
+        expect(prayer).toBeChecked();
+        expect(friends).toBeChecked();
+
+        await userEvent.click(friends);
+        await userEvent.click(within(dialog).getByRole("button", { name: /save roles/i }));
+        await waitFor(() =>
+          expect(api).toHaveBeenCalledWith("/admin/users/user-1", {
+            method: "PATCH",
+            body: { roles: ["PRAYER_REQUEST_ADMIN"] },
+          })
+        );
+      });
+
+      it("leaves a plain member when the last extra role is unticked", async () => {
+        const sender = { ...USER, roles: ["FRIEND_LIST_SENDER"] } as unknown as AppUserDto;
+        mockLoad([], [], [sender]);
+        renderPage();
+
+        const dialog = await openRoles();
+        await userEvent.click(
+          within(dialog).getByRole("checkbox", { name: /friends list sender/i })
+        );
+        await userEvent.click(within(dialog).getByRole("button", { name: /save roles/i }));
+        await waitFor(() =>
+          expect(api).toHaveBeenCalledWith("/admin/users/user-1", {
+            method: "PATCH",
+            body: { roles: ["USER"] },
+          })
+        );
+      });
+
+      it("keeps the dialog open with the server's reason when it refuses", async () => {
+        mockLoad([]);
+        const base = api.getMockImplementation()!;
+        api.mockImplementation((path: string, options?: { method?: string }) => {
+          if (path === "/admin/users/user-1" && options?.method === "PATCH") {
+            return Promise.reject(new Error("Only a super admin can do that"));
+          }
+          return base(path, options);
+        });
+        renderPage();
+
+        const dialog = await openRoles();
+        await chooseOption(within(dialog).getByRole("combobox", { name: /role/i }), "ADMIN");
+        await userEvent.click(within(dialog).getByRole("button", { name: /save roles/i }));
+
+        expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+          "Only a super admin can do that"
+        );
+      });
     });
 
-    it("adds a middle-rung role to a member, and leaves a member when the last is removed", async () => {
-      const sender = { ...USER, roles: ["FRIEND_LIST_SENDER"] } as unknown as AppUserDto;
-      mockLoad([], [], [sender]);
-      renderPage();
+    describe("sign out everywhere", () => {
+      it("asks first, then signs them out", async () => {
+        mockLoad([]);
+        renderPage();
 
-      await openMenu(/actions for layla haddad/i);
-      await userEvent.click(
-        screen.getByRole("menuitemcheckbox", { name: /prayer request administrator/i })
-      );
-      await waitFor(() =>
-        expect(api).toHaveBeenCalledWith("/admin/users/user-1", {
-          method: "PATCH",
-          body: { roles: ["PRAYER_REQUEST_ADMIN", "FRIEND_LIST_SENDER"] },
-        })
-      );
+        await openMenu(/actions for layla haddad/i);
+        await userEvent.click(screen.getByRole("menuitem", { name: /sign out everywhere/i }));
 
-      await openMenu(/actions for layla haddad/i);
-      await userEvent.click(screen.getByRole("menuitemcheckbox", { name: /friends list sender/i }));
-      await waitFor(() =>
-        expect(api).toHaveBeenCalledWith("/admin/users/user-1", {
-          method: "PATCH",
-          body: { roles: ["USER"] },
-        })
-      );
-    });
+        const dialog = await screen.findByRole("dialog", {
+          name: /sign layla haddad out everywhere/i,
+        });
+        // Nothing happens until it is confirmed.
+        expect(api).not.toHaveBeenCalledWith(
+          "/admin/users/user-1/sign-out-everywhere",
+          expect.anything()
+        );
+        await userEvent.click(within(dialog).getByRole("button", { name: /sign out everywhere/i }));
 
-    it("offers no role tick boxes on an administrator, who already has both", async () => {
-      const admin = { ...USER, roles: ["ADMIN"] } as unknown as AppUserDto;
-      mockLoad([], [], [admin]);
-      renderPage();
+        await waitFor(() =>
+          expect(api).toHaveBeenCalledWith("/admin/users/user-1/sign-out-everywhere", {
+            method: "POST",
+          })
+        );
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      });
 
-      await openMenu(/actions for layla haddad/i);
-      expect(screen.queryByRole("menuitemcheckbox")).not.toBeInTheDocument();
-      expect(screen.getByRole("menuitem", { name: /make member/i })).toBeInTheDocument();
-      expect(screen.queryByRole("menuitem", { name: /make administrator/i })).toBeNull();
+      it("is not offered on a disabled account, which is already signed out", async () => {
+        const disabled = { ...USER, status: "DISABLED" } as unknown as AppUserDto;
+        mockLoad([], [], [disabled]);
+        renderPage();
+
+        await openMenu(/actions for layla haddad/i);
+        expect(screen.queryByRole("menuitem", { name: /sign out everywhere/i })).toBeNull();
+      });
     });
 
     it("changes a sign-in email immediately, with no code", async () => {

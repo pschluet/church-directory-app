@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { MeDto } from "@shared";
 import { Settings } from "../src/pages/Settings";
@@ -32,6 +32,11 @@ vi.mock("../src/lib/push", () => ({
   currentSubscription: () => Promise.resolve(pushState.subscription),
   subscribeThisDevice: () => Promise.resolve(pushState.subscribeResult),
   isInstalled: () => false,
+}));
+
+const signOutEverywhere = vi.fn(() => Promise.resolve());
+vi.mock("../src/context/AuthContext", () => ({
+  useAuth: () => ({ signOutEverywhere }),
 }));
 
 const meState = {
@@ -68,6 +73,8 @@ const SUBSCRIPTION = {
 
 describe("Settings", () => {
   beforeEach(() => {
+    signOutEverywhere.mockReset();
+    signOutEverywhere.mockImplementation(() => Promise.resolve());
     apiMock.mockReset();
     apiMock.mockImplementation((path: string) => {
       if (path === "/notifications/preferences") {
@@ -87,6 +94,31 @@ describe("Settings", () => {
     meState.canApprove = false;
     meState.isAdmin = false;
     meState.pendingEmailChange = null;
+  });
+
+  describe("sign out everywhere", () => {
+    it("asks first, then signs out everywhere", async () => {
+      renderWithProviders(<Settings />);
+      await userEvent.click(await screen.findByRole("button", { name: /sign out everywhere/i }));
+
+      const dialog = await screen.findByRole("dialog", { name: /sign out everywhere\?/i });
+      expect(dialog).toHaveTextContent(/including this one/i);
+      expect(signOutEverywhere).not.toHaveBeenCalled();
+
+      await userEvent.click(within(dialog).getByRole("button", { name: /^sign out everywhere$/i }));
+      expect(signOutEverywhere).toHaveBeenCalledOnce();
+    });
+
+    it("stays on the page and says why when it fails", async () => {
+      signOutEverywhere.mockImplementation(() => Promise.reject(new Error("Something went wrong")));
+      renderWithProviders(<Settings />);
+      await userEvent.click(await screen.findByRole("button", { name: /sign out everywhere/i }));
+      const dialog = await screen.findByRole("dialog", { name: /sign out everywhere\?/i });
+      await userEvent.click(within(dialog).getByRole("button", { name: /^sign out everywhere$/i }));
+
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent("Something went wrong");
+      expect(within(dialog).getByRole("button", { name: /^sign out everywhere$/i })).toBeEnabled();
+    });
   });
 
   /*

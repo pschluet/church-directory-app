@@ -28,6 +28,12 @@ export interface Claims {
   sub: string;
   email: string;
   emailVerified: boolean;
+  /**
+   * When the token was issued (its `iat`), in seconds since the epoch; null if
+   * it carried none. Compared with `sessions_revoked_at` -- see
+   * `assertSessionNotRevoked`.
+   */
+  issuedAt: number | null;
 }
 
 export interface Caller {
@@ -80,7 +86,14 @@ export function claimsFromLambdaEvent(c: Context): Claims | null {
     // HTTP API authorizers flatten every claim to a string, so the boolean
     // arrives as "true"/"false" rather than a real boolean.
     emailVerified: String(raw.email_verified ?? "false") === "true",
+    issuedAt: issuedAtFrom(raw.iat),
   };
+}
+
+/** `iat` as a number of seconds, from either a number or the authorizer's string. */
+export function issuedAtFrom(value: unknown): number | null {
+  const seconds = Number(value);
+  return value != null && value !== "" && Number.isFinite(seconds) ? seconds : null;
 }
 
 interface AppUserRow {
@@ -93,6 +106,7 @@ interface AppUserRow {
   person_id: string | null;
   family_id: string | null;
   last_seen_at: Date | null;
+  sessions_revoked_at: Date | null;
 }
 
 const SELECT_APP_USER = `
@@ -103,6 +117,7 @@ const SELECT_APP_USER = `
          u.status,
          u.organization_id,
          u.last_seen_at,
+         u.sessions_revoked_at,
          p.id as person_id,
          p.family_id
     from app_users u
@@ -244,6 +259,28 @@ async function resolveOrganizationId(
   return org.id;
 }
 
+/**
+ * Refuses a token issued before the account was last signed out everywhere.
+ *
+ * Cognito's global sign-out revokes refresh tokens, but the deployed API never
+ * asks Cognito about an ID token: API Gateway checks its signature and expiry
+ * offline, so a token handed out before the sign-out would otherwise keep
+ * working until it expired, up to an hour later. 401 rather than 403, because
+ * signing in again is exactly the fix.
+ *
+ * `iat` has whole-second resolution, so a token issued in the same second as
+ * the revocation is refused too. Signing in takes an emailed code, so a real
+ * new sign-in cannot land in that second.
+ */
+function assertSessionNotRevoked(claims: Claims, user: AppUserRow): void {
+  if (!user.sessions_revoked_at) return;
+  const revokedAtSeconds = Math.floor(user.sessions_revoked_at.getTime() / 1000);
+  // No `iat` at all fails closed: there is no telling which side of the line it is on.
+  if (claims.issuedAt === null || claims.issuedAt <= revokedAtSeconds) {
+    throw new HTTPException(401, { message: "You have been signed out. Please sign in again." });
+  }
+}
+
 export function authMiddleware(queryable: Queryable = db): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     c.set("db", queryable);
@@ -262,6 +299,7 @@ export function authMiddleware(queryable: Queryable = db): MiddlewareHandler<App
     if (found.status === "DISABLED") {
       throw new HTTPException(403, { message: "This account has been disabled" });
     }
+    assertSessionNotRevoked(claims, found);
     // After the DISABLED check, so a refused call does not count as activity.
     const user = await touchLastSeen(queryable, found);
 
