@@ -1,6 +1,7 @@
 import * as path from "node:path";
 import { Stack, type StackProps, RemovalPolicy, Duration, CfnOutput } from "aws-cdk-lib";
 import type { Construct } from "constructs";
+import * as budgets from "aws-cdk-lib/aws-budgets";
 import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
 import * as cloudwatchActions from "aws-cdk-lib/aws-cloudwatch-actions";
 import * as cognito from "aws-cdk-lib/aws-cognito";
@@ -331,6 +332,69 @@ export class ChurchDirectoryStack extends Stack {
       });
 
     dbStorageAlarm.addAlarmAction(new cloudwatchActions.SnsAction(alertTopic));
+
+    // -------------------------------------------------------------------
+    // Monthly cost budget -- the bill is the other thing nobody looks at.
+    //
+    // Steady state is about $18.50/month, of which the database is ~$14; the
+    // rest is Route 53, KMS, Secrets Manager, ECR and pennies of S3, SES and
+    // API Gateway. $25 is ~35% above that: quiet in a normal month, but
+    // doubling any line item that matters crosses it.
+    //
+    // The domain registration is filtered out. It is a single $71 charge every
+    // April, so leaving it in would either fire every year or force the
+    // threshold high enough to miss a real increase the other eleven months.
+    //
+    // An AWS Budget rather than a CloudWatch alarm on EstimatedCharges: it can
+    // alert on the forecast, so a runaway cost shows up within days instead of
+    // at month end, and it needs no "receive billing alerts" account setting.
+    // The first two budgets are free.
+    // -------------------------------------------------------------------
+    const monthlyBudgetUsd = 25;
+
+    // Budgets publishes as a service principal, which the topic has to allow;
+    // without this the notification fails silently.
+    alertTopic.addToResourcePolicy(
+      new iam.PolicyStatement({
+        principals: [new iam.ServicePrincipal("budgets.amazonaws.com")],
+        actions: ["sns:Publish"],
+        resources: [alertTopic.topicArn],
+        conditions: {
+          StringEquals: { "aws:SourceAccount": this.account },
+          ArnLike: { "aws:SourceArn": `arn:aws:budgets::${this.account}:*` },
+        },
+      })
+    );
+
+    const budgetSubscribers = [{ subscriptionType: "SNS", address: alertTopic.topicArn }];
+    const budgetAlert = (notificationType: "ACTUAL" | "FORECASTED", threshold: number) => ({
+      notification: {
+        notificationType,
+        comparisonOperator: "GREATER_THAN",
+        threshold,
+        thresholdType: "PERCENTAGE",
+      },
+      subscribers: budgetSubscribers,
+    });
+
+    new budgets.CfnBudget(this, "MonthlyCostBudget", {
+      budget: {
+        budgetName: "church-directory-monthly-cost",
+        budgetType: "COST",
+        timeUnit: "MONTHLY",
+        budgetLimit: { amount: monthlyBudgetUsd, unit: "USD" },
+        filterExpression: {
+          not: { dimensions: { key: "SERVICE", values: ["Amazon Registrar"] } },
+        },
+      },
+      notificationsWithSubscribers: [
+        // Early warning, ~$1.50 above a normal month.
+        budgetAlert("ACTUAL", 80),
+        budgetAlert("ACTUAL", 100),
+        // Catches a sudden jump within a few days of it starting.
+        budgetAlert("FORECASTED", 100),
+      ],
+    });
 
     // -------------------------------------------------------------------
     // Buckets

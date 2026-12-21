@@ -196,6 +196,59 @@ describe("ChurchDirectoryStack", () => {
     });
   });
 
+  describe("cost budget", () => {
+    it("is $25 a month, excluding the yearly domain renewal", () => {
+      // Steady state is ~$18.50; the $71 April registrar charge would
+      // otherwise trip it every year.
+      template.hasResourceProperties("AWS::Budgets::Budget", {
+        Budget: {
+          BudgetType: "COST",
+          TimeUnit: "MONTHLY",
+          BudgetLimit: { Amount: 25, Unit: "USD" },
+          FilterExpression: {
+            Not: { Dimensions: { Key: "SERVICE", Values: ["Amazon Registrar"] } },
+          },
+        },
+      });
+    });
+
+    it("alerts at 80% and 100% actual, and 100% forecast, to the alert topic", () => {
+      const budget = Object.values(template.findResources("AWS::Budgets::Budget"))[0];
+      const notifications = (
+        budget.Properties as {
+          NotificationsWithSubscribers: {
+            Notification: { NotificationType: string; Threshold: number };
+            Subscribers: { SubscriptionType: string; Address: unknown }[];
+          }[];
+        }
+      ).NotificationsWithSubscribers;
+      expect(
+        notifications.map((n) => `${n.Notification.NotificationType} ${n.Notification.Threshold}`)
+      ).toEqual(["ACTUAL 80", "ACTUAL 100", "FORECASTED 100"]);
+      for (const n of notifications) {
+        expect(n.Subscribers).toHaveLength(1);
+        expect(n.Subscribers[0].SubscriptionType).toBe("SNS");
+        expect(JSON.stringify(n.Subscribers[0].Address)).toMatch(
+          /"Ref":"DatabaseStorageAlarmTopic/
+        );
+      }
+    });
+
+    it("lets Budgets publish to the topic, without which it fails silently", () => {
+      template.hasResourceProperties("AWS::SNS::TopicPolicy", {
+        PolicyDocument: {
+          Statement: Match.arrayWith([
+            Match.objectLike({
+              Effect: "Allow",
+              Action: "sns:Publish",
+              Principal: { Service: "budgets.amazonaws.com" },
+            }),
+          ]),
+        },
+      });
+    });
+  });
+
   describe("bastion", () => {
     // Its logical id, so the tests below can prove nothing points inbound at it.
     const bastionSecurityGroupLogicalId = () => {
