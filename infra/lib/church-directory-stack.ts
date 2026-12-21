@@ -281,8 +281,12 @@ export class ChurchDirectoryStack extends Stack {
     // CloudWatch and published by SNS, both outside the network, so this works
     // despite the private subnets having no route to either service.
     // -------------------------------------------------------------------
-    const dbStorageAlarmTopic = new sns.Topic(this, "DatabaseStorageAlarmTopic", {
-      displayName: "Church directory database storage",
+    // Every alarm in the stack publishes here: this one, and the security
+    // alarms further down. The construct id still says "DatabaseStorage"
+    // because it was the first; renaming it would replace the topic and drop
+    // the email subscription that has already been confirmed.
+    const alertTopic = new sns.Topic(this, "DatabaseStorageAlarmTopic", {
+      displayName: "Church directory alerts",
     });
 
     // Email, to the address the stack already requires: there is no on-call
@@ -294,7 +298,7 @@ export class ChurchDirectoryStack extends Stack {
     // unconfirmed subscription looks identical to a working one from the alarm
     // view, so this is worth verifying after the first deploy rather than
     // assuming.
-    dbStorageAlarmTopic.addSubscription(new snsSubscriptions.EmailSubscription(superAdminEmail));
+    alertTopic.addSubscription(new snsSubscriptions.EmailSubscription(superAdminEmail));
 
     // 20% of the 20 GiB allocated above, picked for lead time rather than
     // urgency. At the tens of megabytes a year this database actually grows,
@@ -326,7 +330,7 @@ export class ChurchDirectoryStack extends Stack {
         treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
       });
 
-    dbStorageAlarm.addAlarmAction(new cloudwatchActions.SnsAction(dbStorageAlarmTopic));
+    dbStorageAlarm.addAlarmAction(new cloudwatchActions.SnsAction(alertTopic));
 
     // -------------------------------------------------------------------
     // Buckets
@@ -403,6 +407,12 @@ export class ChurchDirectoryStack extends Stack {
     // the one Lambda a person sits waiting on, so it gets plain egress to SES
     // and none of the VPC's start-up cost. See api/src/auth-challenge.ts.
     // -------------------------------------------------------------------
+    // A variable rather than inline, because the sign-in alarms below count
+    // lines in it.
+    const authChallengeLogGroup = new logs.LogGroup(this, "AuthChallengeLogGroup", {
+      retention: logs.RetentionDays.ONE_MONTH,
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
     const authChallengeFn = new NodejsFunction(this, "AuthChallengeFunction", {
       entry: path.join(__dirname, "..", "..", "api", "src", "auth-challenge.ts"),
       handler: "handler",
@@ -411,10 +421,7 @@ export class ChurchDirectoryStack extends Stack {
       memorySize: 256,
       timeout: Duration.seconds(10),
       bundling: { minify: true, target: "node22" },
-      logGroup: new logs.LogGroup(this, "AuthChallengeLogGroup", {
-        retention: logs.RetentionDays.ONE_MONTH,
-        removalPolicy: RemovalPolicy.DESTROY,
-      }),
+      logGroup: authChallengeLogGroup,
       environment: {
         FROM_EMAIL: `no-reply@${hostedZoneName}`,
         FROM_NAME: EMAIL_FROM_NAME,
@@ -765,6 +772,8 @@ export class ChurchDirectoryStack extends Stack {
           "cognito-idp:AdminEnableUser",
           "cognito-idp:AdminDeleteUser",
           "cognito-idp:AdminSetUserPassword",
+          // "Sign out everywhere" -- see api/src/services/sessions.ts.
+          "cognito-idp:AdminUserGlobalSignOut",
         ],
         resources: [userPool.userPoolArn],
       })
@@ -1047,6 +1056,98 @@ UNIT`,
     }
 
     // -------------------------------------------------------------------
+    // Security alarms -- something hammering sign-in, or the API.
+    //
+    // Nothing here blocks anyone; it tells the super admin, by the same email
+    // as the storage alarm, so a person can look before it becomes a breach.
+    // The thresholds are far above what a parish produces by itself (a busy
+    // Sunday is a few dozen sign-ins), so an email means a script, not a crowd.
+    // Raise them here if a real burst ever trips one.
+    //
+    // Cost: four more alarms (five in all, against CloudWatch's ten free) and
+    // two metrics from log filters (ten custom metrics are free). The API
+    // Gateway metrics are published at no charge.
+    // -------------------------------------------------------------------
+    const signInMetric = (id: string, filterPattern: string, metricName: string) =>
+      new logs.MetricFilter(this, id, {
+        logGroup: authChallengeLogGroup,
+        // Must match SIGN_IN_LOG_EVENTS in api/src/auth-challenge.ts.
+        filterPattern: logs.FilterPattern.stringValue("$.event", "=", filterPattern),
+        metricNamespace: "ChurchDirectory",
+        metricName,
+        metricValue: "1",
+        // A quiet hour publishes nothing rather than a zero; the alarms treat
+        // missing data as fine.
+      }).metric({ statistic: "Sum", period: Duration.hours(1) });
+
+    const securityAlarms: cloudwatch.Alarm[] = [
+      signInMetric(
+        "SignInCodesRejectedFilter",
+        "signin.code_rejected",
+        "SignInCodesRejected"
+      ).createAlarm(this, "SignInCodesRejectedAlarm", {
+        alarmName: "church-directory-sign-in-codes-rejected",
+        alarmDescription:
+          "20 or more wrong sign-in codes in an hour: someone may be guessing codes. Each " +
+          "code allows 3 tries, so this is several addresses or many attempts. Check the " +
+          "AuthChallenge function's logs and Cognito's sign-in activity.",
+        threshold: 20,
+        evaluationPeriods: 1,
+        comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      }),
+      signInMetric(
+        "SignInCodesRequestedFilter",
+        "signin.code_requested",
+        "SignInCodesRequested"
+      ).createAlarm(this, "SignInCodesRequestedAlarm", {
+        alarmName: "church-directory-sign-in-codes-requested",
+        alarmDescription:
+          "50 or more sign-in codes requested in an hour: someone may be flooding a " +
+          "member's inbox with codes, or trying address after address to see who is in " +
+          "the directory. Check the AuthChallenge function's logs.",
+        threshold: 50,
+        evaluationPeriods: 1,
+        comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      }),
+      // 4xx includes the authorizer's 401s, which never reach the Lambda and
+      // so appear in no log of ours: the signal for forged or expired tokens.
+      httpApi
+        .metricClientError({ statistic: "Sum", period: Duration.minutes(15) })
+        .createAlarm(this, "ApiClientErrorsAlarm", {
+          alarmName: "church-directory-api-refusals",
+          alarmDescription:
+            "100 or more refused API requests (4xx) in 15 minutes: something may be " +
+            "probing the API with bad or stolen sign-ins, or for records it may not see. " +
+            "Check the API function's logs and the audit log.",
+          threshold: 100,
+          evaluationPeriods: 1,
+          comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+          treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+        }),
+      // A signed-in account downloading the whole directory looks like nothing
+      // but volume. A member browsing makes a few requests a second at most.
+      httpApi
+        .metricCount({ statistic: "Sum", period: Duration.minutes(5) })
+        .createAlarm(this, "ApiTrafficSpikeAlarm", {
+          alarmName: "church-directory-api-traffic-spike",
+          alarmDescription:
+            "3,000 or more API requests in 5 minutes, far above normal use: possibly a " +
+            "script copying the directory. Check the audit log for whose account it is, " +
+            "and use Sign out everywhere or Disable on People & Accounts. If a real " +
+            "burst tripped this, raise the threshold in church-directory-stack.ts.",
+          threshold: 3000,
+          evaluationPeriods: 1,
+          comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+          treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+        }),
+    ];
+    for (const alarm of securityAlarms) {
+      alarm.addAlarmAction(new cloudwatchActions.SnsAction(alertTopic));
+    }
+
+    // -------------------------------------------------------------------
     // CloudFront -- SPA at "/", API at "/api/*" on the same origin (no CORS)
     // -------------------------------------------------------------------
     const certificate = acm.Certificate.fromCertificateArn(this, "Certificate", certificateArn);
@@ -1073,6 +1174,88 @@ function handler(event) {
       `),
     });
 
+    // Security headers on every response, the SPA's and the API's alike.
+    //
+    // The Content-Security-Policy is what turns a slip somewhere -- a member's
+    // text rendered as markup, a compromised npm package -- from "runs code
+    // with the visitor's sign-in" into "blocked". It matters more than usual
+    // here because Amplify keeps the session's tokens in localStorage, where
+    // any script on the page can read them. So scripts come only from this
+    // site and Google Maps: no inline script, no eval.
+    //
+    // Every outside host the SPA talks to is listed, and only those:
+    //   - Cognito, which Amplify calls directly to sign in and refresh tokens;
+    //   - the photos bucket, which the browser PUTs to and fetches documents
+    //     from through presigned URLs (api/src/photos.ts) -- by its exact
+    //     hostname, not a wildcard over S3, or any bucket in the world would do;
+    //   - Google Maps and Places, using Google's own published allowlist for
+    //     the Maps JavaScript API. `style-src 'unsafe-inline'` is on that list,
+    //     and React's style attributes need it too; inline styles cannot run
+    //     code.
+    // Adding a third-party script or API to the SPA means adding its host here,
+    // or it will be blocked in production while working fine under `vite dev`,
+    // which sends no CSP. infra/test asserts the parts that must not regress.
+    const photosHost = `https://${photosBucket.bucketRegionalDomainName}`;
+    const cognitoHost = `https://cognito-idp.${this.region}.amazonaws.com`;
+    const googleMaps = {
+      script:
+        "https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.ggpht.com https://*.googleusercontent.com",
+      img: "https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.googleusercontent.com",
+      connect: "https://*.googleapis.com https://*.google.com https://*.gstatic.com",
+    };
+    const contentSecurityPolicy = [
+      "default-src 'self'",
+      `script-src 'self' ${googleMaps.script}`,
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' https://fonts.gstatic.com",
+      `img-src 'self' data: blob: ${photosHost} ${googleMaps.img}`,
+      `media-src 'self' blob: ${photosHost}`,
+      `connect-src 'self' ${cognitoHost} ${photosHost} ${googleMaps.connect}`,
+      // pdf.js's worker and the service worker are files on this site; Maps
+      // starts workers from blob: URLs.
+      "worker-src 'self' blob:",
+      "frame-src https://*.google.com",
+      "manifest-src 'self'",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+      // Nobody may put the directory in a frame: no clickjacking a member into
+      // tapping something they cannot see.
+      "frame-ancestors 'none'",
+      "upgrade-insecure-requests",
+    ].join("; ");
+
+    const securityHeaders = new cloudfront.ResponseHeadersPolicy(this, "SecurityHeaders", {
+      responseHeadersPolicyName: "church-directory-security-headers",
+      securityHeadersBehavior: {
+        contentSecurityPolicy: { contentSecurityPolicy, override: true },
+        // Two years. No `preload`: that is a submission to browser vendors and
+        // slow to undo, for little gain on a site people reach by link.
+        strictTransportSecurity: {
+          accessControlMaxAge: Duration.days(730),
+          includeSubdomains: true,
+          override: true,
+        },
+        contentTypeOptions: { override: true },
+        frameOptions: { frameOption: cloudfront.HeadersFrameOption.DENY, override: true },
+        referrerPolicy: {
+          referrerPolicy: cloudfront.HeadersReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN,
+          override: true,
+        },
+      },
+      customHeadersBehavior: {
+        customHeaders: [
+          {
+            // Nothing in the app uses these; saying so means an injected
+            // script cannot ask for them either.
+            header: "Permissions-Policy",
+            value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+            override: true,
+          },
+        ],
+      },
+    });
+
     const distribution = new cloudfront.Distribution(this, "Distribution", {
       domainNames: [domainName],
       certificate,
@@ -1081,6 +1264,7 @@ function handler(event) {
         origin: origins.S3BucketOrigin.withOriginAccessControl(siteBucket),
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
         cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
+        responseHeadersPolicy: securityHeaders,
         functionAssociations: [
           {
             function: spaFallback,
@@ -1097,6 +1281,7 @@ function handler(event) {
           cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
           originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
           allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
+          responseHeadersPolicy: securityHeaders,
           // Deliberately no function here: /api/* must pass through untouched.
         },
         "/photos/*": {
@@ -1107,6 +1292,7 @@ function handler(event) {
           // also why no deploy needs to invalidate /photos/*.
           cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
           trustedKeyGroups: [photoKeyGroup],
+          responseHeadersPolicy: securityHeaders,
           // Deliberately no function here either: the SPA fallback would
           // rewrite an extensionless rendition path to /index.html.
         },
@@ -1117,6 +1303,7 @@ function handler(event) {
           // have not signed in yet. Files are uploaded under versioned names,
           // so they cache hard and never need invalidating.
           cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
+          responseHeadersPolicy: securityHeaders,
         },
       },
     });

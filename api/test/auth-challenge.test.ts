@@ -3,9 +3,10 @@ import type {
   DefineAuthChallengeTriggerEvent,
   VerifyAuthChallengeResponseTriggerEvent,
 } from "aws-lambda";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MAX_ATTEMPTS,
+  SIGN_IN_LOG_EVENTS,
   createAuthChallenge,
   defineAuthChallenge,
   generateCode,
@@ -156,6 +157,55 @@ describe("verifyAuthChallenge", () => {
   ])("%s", async (_, answer, correct) => {
     const { response } = await verifyAuthChallenge(verifyEvent("123456", answer));
     expect(response.answerCorrect).toBe(correct);
+  });
+});
+
+/**
+ * The stack's metric filters count these lines to raise the sign-in alarms, so
+ * they are a contract with infra/lib/church-directory-stack.ts. They must also
+ * never carry the code or the address into CloudWatch.
+ */
+describe("sign-in log lines", () => {
+  let log: { mock: { calls: unknown[][] }; mockRestore: () => void };
+  beforeEach(() => {
+    log = vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    log.mockRestore();
+  });
+  const logged = () => log.mock.calls.map((args: unknown[]) => String(args[0]));
+
+  it("logs a new code being requested, known address or not", async () => {
+    await createAuthChallenge(createEvent([]));
+    await createAuthChallenge(createEvent([], true));
+
+    expect(logged()).toEqual([
+      JSON.stringify({ event: SIGN_IN_LOG_EVENTS.codeRequested }),
+      JSON.stringify({ event: SIGN_IN_LOG_EVENTS.codeRequested }),
+    ]);
+  });
+
+  it("does not count the same code twice on a retry", async () => {
+    await createAuthChallenge(createEvent([custom(false, "CODE-042042")]));
+    expect(logged()).toEqual([]);
+  });
+
+  it("logs a wrong code, and not a right one", async () => {
+    await verifyAuthChallenge(verifyEvent("123456", "654321"));
+    await verifyAuthChallenge(verifyEvent("123456", "123456"));
+
+    expect(logged()).toEqual([JSON.stringify({ event: SIGN_IN_LOG_EVENTS.codeRejected })]);
+  });
+
+  it("never logs the code or the address", async () => {
+    const { response } = await createAuthChallenge(createEvent([]));
+    await verifyAuthChallenge(verifyEvent("123456", "654321"));
+
+    const all = logged().join("\n");
+    expect(all).not.toContain(response.privateChallengeParameters.code);
+    expect(all).not.toContain("123456");
+    expect(all).not.toContain("654321");
+    expect(all).not.toContain("someone@example.com");
   });
 });
 

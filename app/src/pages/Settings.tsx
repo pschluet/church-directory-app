@@ -15,10 +15,12 @@ import {
   type PushAvailability,
 } from "../lib/push";
 import { useMe } from "../context/MeContext";
+import { useAuth } from "../context/AuthContext";
 import { MAPS_PROVIDERS, forgetPreferredProvider, preferredProvider } from "../lib/maps";
 import { Link } from "../components/nav";
 import {
   Button,
+  ConfirmDialog,
   ErrorNotice,
   PageHeading,
   Select,
@@ -454,6 +456,67 @@ export function Settings() {
  * makes that possible: the API carries it on every `/me` load, not just the
  * response to the save that created it.
  */
+/**
+ * For a lost phone, or a computer left signed in somewhere. Signs this account
+ * out on every device at once, this one included -- see
+ * api/src/services/sessions.ts for what that takes.
+ */
+function SignOutEverywhere() {
+  const { signOutEverywhere } = useAuth();
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function go(): Promise<void> {
+    setBusy(true);
+    setError(null);
+    try {
+      // On success this browser is signed out too, and the app returns to the
+      // sign-in screen, so there is nothing to reset afterwards.
+      await signOutEverywhere();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not sign you out everywhere");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mt-4 border-t border-line pt-4">
+      <h3 className="font-bold text-ink">Signed in somewhere you shouldn't be?</h3>
+      <p className="mt-1 text-sm text-ink-muted">
+        If you lost a phone, or stayed signed in on someone else's computer, you can sign out of
+        every device at once.
+      </p>
+      <Button variant="danger" className="mt-3" onClick={() => setConfirming(true)}>
+        Sign out everywhere
+      </Button>
+      {confirming && (
+        <ConfirmDialog
+          title="Sign out everywhere?"
+          confirmLabel="Sign out everywhere"
+          busy={busy}
+          onConfirm={() => void go()}
+          onClose={() => {
+            setConfirming(false);
+            setError(null);
+          }}
+        >
+          <p>
+            You will be signed out on every phone and computer, including this one, and those
+            devices will stop getting notifications. Sign in again with a new code wherever you
+            still want to use the directory.
+          </p>
+          {error && (
+            <p role="alert" className="mt-3 font-bold text-primary">
+              {error}
+            </p>
+          )}
+        </ConfirmDialog>
+      )}
+    </div>
+  );
+}
+
 function SignInSection() {
   const { me, reload } = useMe();
   const [code, setCode] = useState("");
@@ -556,6 +619,8 @@ function SignInSection() {
           )}
         </div>
       )}
+
+      <SignOutEverywhere />
     </section>
   );
 }

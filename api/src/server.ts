@@ -4,7 +4,7 @@ import { CognitoJwtVerifier } from "aws-jwt-verify";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { app } from "./api";
-import type { AppEnv, Claims } from "./auth";
+import { issuedAtFrom, type AppEnv, type Claims } from "./auth";
 import { closePool } from "./db";
 
 /**
@@ -128,6 +128,7 @@ root.use("/api/*", async (c, next) => {
       sub: `dev-${DEV_AUTH_EMAIL}`,
       email: DEV_AUTH_EMAIL.toLowerCase(),
       emailVerified: true,
+      issuedAt: Math.floor(Date.now() / 1000),
     };
     c.set("claims", claims);
     return next();
@@ -143,6 +144,7 @@ root.use("/api/*", async (c, next) => {
       sub: payload.sub,
       email: String(payload.email ?? "").toLowerCase(),
       emailVerified: payload.email_verified === true,
+      issuedAt: issuedAtFrom(payload.iat),
     });
   } catch {
     return c.json({ error: "Invalid or expired sign-in" }, 401);

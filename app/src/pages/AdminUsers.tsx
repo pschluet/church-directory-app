@@ -39,6 +39,7 @@ import {
   Spinner,
   Switch,
   inputClass,
+  showToast,
 } from "../components/ui";
 import { Link } from "../components/nav";
 import { SearchField } from "../components/SearchField";
@@ -70,23 +71,72 @@ import { useMarkReadWhenSeen } from "../components/useMarkReadWhenSeen";
  */
 
 /**
- * What the actions menu does to someone's roles.
+ * Roles are edited as two choices, which is how they behave (see
+ * `isValidRoleSet` in api/src/types.ts): a level -- member, administrator,
+ * super administrator -- and, for a member only, any of the middle-rung roles
+ * (`COMBINABLE_ROLES`), which can be held together. An administrator already
+ * has both, so there is nothing to tick.
  *
- * Two kinds of entry. "Make administrator" and "Make member" set the level and
- * replace whatever was there. The middle-rung roles (`COMBINABLE_ROLES`) are
- * toggles instead, because they are the ones that can be held together -- each
- * adds or removes itself and leaves the other alone. Toggling the last one off
- * leaves a plain member. Deliberately without SUPER_ADMIN: that one is granted
- * when an account is invited or moved, not from a row menu.
+ * `RolePicker` shows those two choices, for the invitation and for Manage
+ * roles alike; these two turn a role set into them and back.
  */
-function toggledRoles(current: readonly Role[], role: Role): Role[] {
-  const kept = current.filter((r) => COMBINABLE_ROLES.includes(r) && r !== role);
-  const next = current.includes(role) ? kept : [...kept, role];
-  return next.length > 0 ? ROLES.filter((r) => next.includes(r)) : ["USER"];
+function levelOf(roles: readonly Role[]): Role {
+  if (roles.includes("SUPER_ADMIN")) return "SUPER_ADMIN";
+  if (roles.includes("ADMIN")) return "ADMIN";
+  return "USER";
 }
 
-function isPlainMember(roles: readonly Role[]): boolean {
-  return roles.length === 1 && roles[0] === "USER";
+function rolesFrom(level: Role, extras: readonly Role[]): Role[] {
+  if (level !== "USER") return [level];
+  return extras.length > 0 ? ROLES.filter((r) => extras.includes(r)) : ["USER"];
+}
+
+function RolePicker({
+  levels,
+  level,
+  onLevelChange,
+  extras,
+  onExtrasChange,
+}: {
+  /** The levels on offer, least privileged first. */
+  levels: Role[];
+  level: Role;
+  onLevelChange: (level: Role) => void;
+  extras: Role[];
+  onExtrasChange: (extras: Role[]) => void;
+}) {
+  return (
+    <>
+      <Field label="Role">
+        <Select
+          value={level}
+          onChange={onLevelChange}
+          options={levels.map((value) => ({ value, label: roleLabel(value) }))}
+        />
+      </Field>
+
+      {level === "USER" && (
+        <fieldset className="md:col-span-2">
+          <legend className="mb-1 font-bold text-ink">Also (optional)</legend>
+          {COMBINABLE_ROLES.map((extra) => (
+            <label key={extra} className="tap-target flex items-center gap-3">
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-primary"
+                checked={extras.includes(extra)}
+                onChange={(event) =>
+                  onExtrasChange(
+                    event.target.checked ? [...extras, extra] : extras.filter((r) => r !== extra)
+                  )
+                }
+              />
+              <span>{roleLabel(extra)}</span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+    </>
+  );
 }
 
 type UserStatus = AppUserDto["status"];
@@ -141,6 +191,8 @@ export function AdminUsers() {
   const { me, isSuperAdmin, organizationId, reload: reloadMe } = useMe();
   const queryClient = useQueryClient();
   const [moving, setMoving] = useState<AppUserDto | null>(null);
+  const [managingRoles, setManagingRoles] = useState<AppUserDto | null>(null);
+  const [signingOut, setSigningOut] = useState<AppUserDto | null>(null);
   const [changingEmail, setChangingEmail] = useState<AppUserDto | null>(null);
   const [editingNotifications, setEditingNotifications] = useState<AppUserDto | null>(null);
   const [deleting, setDeleting] = useState<AppUserDto | null>(null);
@@ -380,6 +432,21 @@ export function AdminUsers() {
     }
   }
 
+  async function signOutEverywhere(user: AppUserDto): Promise<void> {
+    setBusy(true);
+    setActionError(null);
+    try {
+      await api(`/admin/users/${user.id}/sign-out-everywhere`, { method: "POST" });
+      setSigningOut(null);
+      showToast(`${user.personName ?? user.email} has been signed out everywhere`);
+    } catch (err) {
+      setSigningOut(null);
+      setActionError(err instanceof Error ? err.message : "Could not sign them out");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function update(user: AppUserDto, body: Record<string, unknown>): Promise<void> {
     try {
       await api(`/admin/users/${user.id}`, { method: "PATCH", body });
@@ -570,9 +637,11 @@ export function AdminUsers() {
                 isSelf={user.id === me?.appUser.id}
                 isSuperAdmin={isSuperAdmin}
                 onUpdate={update}
+                onManageRoles={setManagingRoles}
                 onMove={setMoving}
                 onChangeEmail={setChangingEmail}
                 onNotifications={setEditingNotifications}
+                onSignOutEverywhere={setSigningOut}
                 onDelete={setDeleting}
               />
             </li>
@@ -605,6 +674,33 @@ export function AdminUsers() {
           family membership, and every special date recorded for them. A wedding anniversary they
           share with someone will be removed from that person's record too. This cannot be undone.
         </ConfirmDialog>
+      )}
+
+      {signingOut && (
+        <ConfirmDialog
+          title={`Sign ${signingOut.personName ?? signingOut.email} out everywhere?`}
+          confirmLabel="Sign out everywhere"
+          busy={busy}
+          onConfirm={() => void signOutEverywhere(signingOut)}
+          onClose={() => setSigningOut(null)}
+        >
+          They will be signed out on every phone and computer, and those devices will stop getting
+          notifications. Their account stays active: they can sign back in with a new code sent to{" "}
+          <span className="font-bold text-ink">{signingOut.email}</span>. Use this for a lost or
+          stolen phone; to keep them out, disable the account instead.
+        </ConfirmDialog>
+      )}
+
+      {managingRoles && (
+        <ManageRolesModal
+          user={managingRoles}
+          onClose={() => setManagingRoles(null)}
+          onSave={async (roles) => {
+            await api(`/admin/users/${managingRoles.id}`, { method: "PATCH", body: { roles } });
+            setManagingRoles(null);
+            await reload();
+          }}
+        />
       )}
 
       {moving && (
@@ -816,50 +912,32 @@ function UserActions({
   isSelf,
   isSuperAdmin,
   onUpdate,
+  onManageRoles,
   onMove,
   onChangeEmail,
   onNotifications,
+  onSignOutEverywhere,
   onDelete,
 }: {
   user: AppUserDto;
   isSelf: boolean;
   isSuperAdmin: boolean;
   onUpdate: (user: AppUserDto, body: Record<string, unknown>) => Promise<void>;
+  onManageRoles: (user: AppUserDto) => void;
   onMove: (user: AppUserDto) => void;
   onChangeEmail: (user: AppUserDto) => void;
   onNotifications: (user: AppUserDto) => void;
+  onSignOutEverywhere: (user: AppUserDto) => void;
   onDelete: (user: AppUserDto) => void;
 }) {
   const canManage = isSuperAdmin || !user.roles.includes("SUPER_ADMIN");
-  const isAdminLevel = hasRole(user.roles, "ADMIN");
 
   const items = [
-    /*
-     * The level first -- administrator, or back to a plain member -- then a
-     * tick-box entry per middle-rung role, which only means something below
-     * administrator: an admin already has both. See `toggledRoles`.
-     */
-    canManage && !(user.roles.length === 1 && user.roles[0] === "ADMIN") && (
-      <MenuItem key="role-ADMIN" onSelect={() => void onUpdate(user, { roles: ["ADMIN"] })}>
-        Make administrator
+    canManage && (
+      <MenuItem key="roles" onSelect={() => onManageRoles(user)}>
+        Manage roles…
       </MenuItem>
     ),
-    canManage && !isPlainMember(user.roles) && (
-      <MenuItem key="role-USER" onSelect={() => void onUpdate(user, { roles: ["USER"] })}>
-        Make member
-      </MenuItem>
-    ),
-    ...(canManage && !isAdminLevel
-      ? COMBINABLE_ROLES.map((role) => (
-          <MenuItem
-            key={`role-${role}`}
-            checked={user.roles.includes(role)}
-            onSelect={() => void onUpdate(user, { roles: toggledRoles(user.roles, role) })}
-          >
-            {roleLabel(role)}
-          </MenuItem>
-        ))
-      : []),
     isSuperAdmin && (
       <MenuItem key="move" onSelect={() => onMove(user)}>
         Move church
@@ -898,6 +976,16 @@ function UserActions({
      * answered 404. Harmless as a link that failed, worse as a menu entry that
      * looks like the others.
      */
+    /*
+     * For a lost phone: ends every session without locking them out. Not on
+     * your own row -- Settings has it, and it signs out this browser too --
+     * and pointless on a disabled account, which is already signed out.
+     */
+    !isSelf && canManage && user.status !== "DISABLED" && (
+      <MenuItem key="sign-out-everywhere" onSelect={() => onSignOutEverywhere(user)}>
+        Sign out everywhere
+      </MenuItem>
+    ),
     !isSelf &&
       canManage &&
       (user.status === "DISABLED" ? (
@@ -950,12 +1038,7 @@ function InviteModal({
   /** The level; the middle-rung roles are the tick boxes in `extraRoles`. */
   const [role, setRole] = useState<Role>("USER");
   const [extraRoles, setExtraRoles] = useState<Role[]>([]);
-  const roles: Role[] =
-    role === "USER"
-      ? extraRoles.length > 0
-        ? ROLES.filter((r) => extraRoles.includes(r))
-        : ["USER"]
-      : [role];
+  const roles = rolesFrom(role, extraRoles);
   const [familyId, setFamilyId] = useState("");
   /*
    * Everyone is invited into the church being viewed, so the new account shows
@@ -1031,38 +1114,13 @@ function InviteModal({
         </Field>
 
         <div className="grid gap-4 md:grid-cols-2">
-          <Field label="Role">
-            <Select
-              value={role}
-              onChange={setRole}
-              options={(
-                ["USER", "ADMIN", ...(canInviteSuperAdmin ? ["SUPER_ADMIN"] : [])] as Role[]
-              ).map((value) => ({ value, label: roleLabel(value) }))}
-            />
-          </Field>
-
-          {role === "USER" && (
-            <fieldset className="md:col-span-2">
-              <legend className="mb-1 font-bold text-ink">Also (optional)</legend>
-              {COMBINABLE_ROLES.map((extra) => (
-                <label key={extra} className="tap-target flex items-center gap-3">
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4 accent-primary"
-                    checked={extraRoles.includes(extra)}
-                    onChange={(event) =>
-                      setExtraRoles((current) =>
-                        event.target.checked
-                          ? [...current, extra]
-                          : current.filter((r) => r !== extra)
-                      )
-                    }
-                  />
-                  <span>{roleLabel(extra)}</span>
-                </label>
-              ))}
-            </fieldset>
-          )}
+          <RolePicker
+            levels={["USER", "ADMIN", ...(canInviteSuperAdmin ? ["SUPER_ADMIN" as const] : [])]}
+            level={role}
+            onLevelChange={setRole}
+            extras={extraRoles}
+            onExtrasChange={setExtraRoles}
+          />
 
           {role === "SUPER_ADMIN" && (
             <Field
@@ -1224,6 +1282,94 @@ function MoveChurchModal({
             disabled={busy || !organizationId || (needsName && firstName.trim() === "")}
           >
             {busy ? "Moving…" : "Move"}
+          </Button>
+          <Button variant="ghost" onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+/**
+ * Someone's roles, in one place instead of an entry per role in their actions
+ * menu. Saved through the same `PATCH /admin/users/:id` as before, so the
+ * server's rules -- who may grant what -- are unchanged.
+ *
+ * Super administrator is only on offer to keep it: it is granted when an
+ * account is invited or moved, not from here, but a super admin looking at
+ * another one must still see their role, and may take it away.
+ */
+function ManageRolesModal({
+  user,
+  onClose,
+  onSave,
+}: {
+  user: AppUserDto;
+  onClose: () => void;
+  onSave: (roles: Role[]) => Promise<void>;
+}) {
+  const [level, setLevel] = useState<Role>(levelOf(user.roles));
+  const [extras, setExtras] = useState<Role[]>(
+    user.roles.filter((role) => COMBINABLE_ROLES.includes(role))
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const roles = rolesFrom(level, extras);
+  const unchanged =
+    roles.length === user.roles.length && roles.every((role) => user.roles.includes(role));
+  const levels: Role[] = [
+    "USER",
+    "ADMIN",
+    ...(user.roles.includes("SUPER_ADMIN") ? ["SUPER_ADMIN" as const] : []),
+  ];
+
+  return (
+    <Modal title={`Roles for ${user.personName ?? user.email}`} onClose={onClose}>
+      <form
+        className="space-y-4"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          setBusy(true);
+          setError(null);
+          try {
+            await onSave(roles);
+          } catch (err) {
+            setError(err instanceof Error ? err.message : "Could not change their roles");
+            setBusy(false);
+          }
+        }}
+      >
+        {/* Stacked, not a grid: the picker's tick boxes span two columns in the
+            invitation's grid, and here would push the role field into one. */}
+        <div className="space-y-4">
+          <RolePicker
+            levels={levels}
+            level={level}
+            onLevelChange={setLevel}
+            extras={extras}
+            onExtrasChange={setExtras}
+          />
+        </div>
+
+        {level === "ADMIN" && (
+          <p className="text-sm text-ink-muted">
+            An administrator can invite, change and remove accounts in this church, approve prayer
+            requests and send to the Friends list.
+          </p>
+        )}
+
+        {error && (
+          <p role="alert" className="font-bold text-primary">
+            {error}
+          </p>
+        )}
+
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Button type="submit" disabled={busy || unchanged}>
+            {busy ? "Saving…" : "Save roles"}
           </Button>
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             Cancel

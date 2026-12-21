@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { setCookie } from "hono/cookie";
 import type { Context } from "hono";
 import { requireRole, type AppEnv, type Caller } from "../auth";
+import { HTTPException } from "hono/http-exception";
 import { one } from "../db";
 import { audit } from "../audit";
 import {
@@ -11,6 +12,7 @@ import {
   requestEmailChange,
 } from "../services/email-change";
 import { loadPerson } from "../services/persons";
+import { signOutEverywhere } from "../services/sessions";
 import { setAccountOrganization } from "../services/membership";
 import { PHOTO_COOKIE_TTL_SECONDS, signPhotoCookies } from "../photo-cookies";
 import { pushPublicKey } from "../services/push";
@@ -205,6 +207,30 @@ routes.post("/email", async (c) => {
 
   const pending = await requestEmailChange(db, caller.appUserId, email);
   return c.json(pending);
+});
+
+/**
+ * Signs this account out on every device, this one included -- the SPA signs
+ * itself out locally as soon as this returns. See services/sessions.ts.
+ */
+routes.post("/sign-out-everywhere", async (c) => {
+  const caller = c.get("caller");
+  const db = c.get("db");
+  const account = await one<{ id: string; cognito_sub: string | null; email: string }>(
+    db,
+    "select id, cognito_sub, email::text as email from app_users where id = $1",
+    [caller.appUserId]
+  );
+  if (!account) throw new HTTPException(404, { message: "Account not found" });
+
+  await signOutEverywhere(db, account);
+  await audit(db, caller, {
+    action: "user.signOutEverywhere",
+    entityType: "appUser",
+    entityId: caller.appUserId,
+    changes: {},
+  });
+  return c.body(null, 204);
 });
 
 /** Cancels a pending self-service email change without applying it. */

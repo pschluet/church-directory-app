@@ -6,6 +6,7 @@ import {
   AdminEnableUserCommand,
   AdminSetUserPasswordCommand,
   AdminUpdateUserAttributesCommand,
+  AdminUserGlobalSignOutCommand,
   CognitoIdentityProviderClient,
   UsernameExistsException,
 } from "@aws-sdk/client-cognito-identity-provider";
@@ -149,5 +150,18 @@ export async function deleteUser(username: string): Promise<void> {
   if (MODE === "local") return;
   await cognito().send(
     new AdminDeleteUserCommand({ UserPoolId: USER_POOL_ID, Username: username })
+  );
+}
+
+/**
+ * Revokes every refresh token the user holds, so no device can keep a session
+ * alive past the ID token it already has. That remaining token is the API's
+ * job: see `sessions_revoked_at` in auth.ts. Same username rule as
+ * `setUserEnabled`.
+ */
+export async function signOutEverywhere(username: string): Promise<void> {
+  if (MODE === "local") return;
+  await cognito().send(
+    new AdminUserGlobalSignOutCommand({ UserPoolId: USER_POOL_ID, Username: username })
   );
 }

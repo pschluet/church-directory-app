@@ -13,6 +13,11 @@ export interface Caller {
   sub: string;
   email: string;
   emailVerified?: boolean;
+  /**
+   * The token's `iat`, in seconds. Defaults to now, which is what a freshly
+   * issued token carries; null leaves the claim out.
+   */
+  issuedAt?: number | null;
 }
 
 export interface ApiClient {
@@ -32,6 +37,10 @@ export function client(db: Queryable, caller: Caller | null): ApiClient {
                   sub: caller.sub,
                   email: caller.email,
                   email_verified: String(caller.emailVerified ?? true),
+                  // A string, like every other claim the authorizer passes on.
+                  ...(caller.issuedAt === null
+                    ? {}
+                    : { iat: String(caller.issuedAt ?? Math.floor(Date.now() / 1000)) }),
                 },
               },
             },

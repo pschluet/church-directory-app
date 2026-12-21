@@ -12,6 +12,16 @@ import type { Renditions } from "./images";
 
 export const DEV_AUTH = import.meta.env.VITE_DEV_AUTH === "true";
 
+/**
+ * Fired on `window` when the API answers 401: this browser's sign-in is no
+ * longer any good -- most often because the member chose "Sign out everywhere"
+ * on another device, or an administrator did it for them. AuthContext listens
+ * and signs this browser out, rather than leaving every page showing an error
+ * until the token would have expired anyway. The API only ever answers 401 for
+ * that; a route someone may not use is a 403.
+ */
+export const SIGNED_OUT_EVENT = "directory:signed-out";
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -105,6 +115,8 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
 
   const text = await response.text();
   const payload = text ? (JSON.parse(text) as unknown) : null;
+
+  if (response.status === 401 && !DEV_AUTH) window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
 
   if (!response.ok) {
     const { error, issues } = (payload ?? {}) as {
