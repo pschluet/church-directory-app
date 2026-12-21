@@ -12,6 +12,7 @@ import { api, ApiError } from "../lib/api";
 import { qk } from "../lib/queryKeys";
 import { formatDayLabel, formatEventTimes, formatRelativeDay, todayIso } from "../lib/format";
 import { Badge, Button, ErrorNotice, Field, Spinner, inputClass } from "../components/ui";
+import { EventLocationLink } from "../components/EventLocationLink";
 import { LandingFrame } from "../components/LandingFrame";
 import { LinkifiedText } from "../components/LinkifiedText";
 import { SignInForm } from "./Login";
@@ -215,14 +216,7 @@ function EventDetails({ event, past }: { event: PublicEventDto; past: boolean })
             <div className="flex gap-2">
               <dt className="w-20 shrink-0 font-bold text-ink-muted">Where</dt>
               <dd className="min-w-0 break-words">
-                <a
-                  href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(event.location)}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-accent underline-offset-2 hover:underline"
-                >
-                  {event.location}
-                </a>
+                <EventLocationLink location={event.location} />
               </dd>
             </div>
           )}

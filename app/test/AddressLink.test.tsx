@@ -287,3 +287,42 @@ describe("AddressLink given an address string", () => {
     expect(screen.getByRole("link", { name: /Google Maps/ })).toHaveAttribute("rel", "noreferrer");
   });
 });
+
+describe("AddressLink with a separate map query (an event's location)", () => {
+  const LOCATION = "Schlueter Home, 4129 W Newport Ave, Chicago IL 60641";
+  const QUERY = "4129 W Newport Ave, Chicago IL 60641";
+
+  it("shows the location but searches the map for the query", () => {
+    withDevice(ANDROID, 5);
+    render(<AddressLink address={LOCATION} query={QUERY} />);
+    const link = screen.getByRole("link", { name: `Open ${LOCATION} in Google Maps` });
+    expect(link).toHaveTextContent(LOCATION);
+    expect(link).toHaveAttribute("href", GOOGLE_URL);
+  });
+
+  it("honours a remembered Apple Maps choice", () => {
+    withDevice(IPHONE, 5);
+    localStorage.setItem("directory.mapsProvider", "apple");
+    render(<AddressLink address={LOCATION} query={QUERY} />);
+    expect(screen.getByRole("link", { name: /in apple maps/i })).toHaveAttribute("href", APPLE_URL);
+  });
+
+  it("asks which map, with no remembered choice, and opens the one picked", async () => {
+    withDevice(IPHONE, 5);
+    render(<AddressLink address={LOCATION} query={QUERY} />);
+    await userEvent.click(screen.getByRole("button", { name: /open .* in a maps app/i }));
+    expect(screen.getByRole("link", { name: "Apple Maps" })).toHaveAttribute("href", APPLE_URL);
+    expect(screen.getByRole("link", { name: "Google Maps" })).toHaveAttribute(
+      "href",
+      GOOGLE_APP_URL
+    );
+  });
+
+  it("takes the caller's link style in place of its own", () => {
+    withDevice(ANDROID, 5);
+    render(<AddressLink address={LOCATION} query={QUERY} linkClassName="text-accent" />);
+    const link = screen.getByRole("link");
+    expect(link).toHaveClass("text-accent");
+    expect(link).not.toHaveClass("tap-target");
+  });
+});

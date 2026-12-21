@@ -4,6 +4,7 @@ import {
   isAppleMobile,
   linkTarget,
   mapsProvidersFor,
+  mapsQueryFor,
   mapsUrl,
   preferredProvider,
   rememberProvider,
@@ -202,5 +203,39 @@ describe("the remembered provider", () => {
     expect(preferredProvider()).toBeNull();
     expect(() => rememberProvider("google")).not.toThrow();
     expect(() => forgetPreferredProvider()).not.toThrow();
+  });
+});
+
+describe("mapsQueryFor", () => {
+  it("drops a tagged home's name, which no map can place", () => {
+    expect(mapsQueryFor("Schlueter Home, 4129 W Newport Ave, Chicago IL 60641")).toBe(
+      "4129 W Newport Ave, Chicago IL 60641"
+    );
+  });
+
+  it("drops a venue's name in front of its street address", () => {
+    expect(
+      mapsQueryFor("All Saints Antiochian Orthodox Church, 4135 N Pulaski Rd, Chicago IL 60641")
+    ).toBe("4135 N Pulaski Rd, Chicago IL 60641");
+    expect(mapsQueryFor("St. Mary's Hall, 12B Elm St, Springfield, IL, USA")).toBe(
+      "12B Elm St, Springfield, IL, USA"
+    );
+  });
+
+  it("leaves a location that already starts with the street alone", () => {
+    expect(mapsQueryFor("4129 W Newport Ave, Chicago IL 60641")).toBe(
+      "4129 W Newport Ave, Chicago IL 60641"
+    );
+  });
+
+  it("leaves anything with no street line alone", () => {
+    expect(mapsQueryFor("Parish Hall")).toBe("Parish Hall");
+    expect(mapsQueryFor("Millennium Park, Chicago, IL")).toBe("Millennium Park, Chicago, IL");
+    // A zip code is not a house number: it has nothing after it.
+    expect(mapsQueryFor("Somewhere, 60641")).toBe("Somewhere, 60641");
+  });
+
+  it("tidies stray spaces and empty parts", () => {
+    expect(mapsQueryFor("  Smith Home ,  10 Oak Rd , , Evanston  ")).toBe("10 Oak Rd, Evanston");
   });
 });

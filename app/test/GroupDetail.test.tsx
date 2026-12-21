@@ -1974,7 +1974,7 @@ describe("GroupDetail", () => {
       renderPage();
       expect(await screen.findByRole("heading", { name: "Parish Potluck" })).toBeInTheDocument();
       expect(screen.getByText("6:30 – 8:00 PM", { exact: false })).toBeInTheDocument();
-      expect(screen.getByRole("link", { name: "Parish Hall" })).toHaveAttribute(
+      expect(screen.getByRole("link", { name: "Open Parish Hall in Google Maps" })).toHaveAttribute(
         "href",
         expect.stringContaining("google.com/maps/search/?api=1&query=Parish%20Hall")
       );
@@ -2010,7 +2010,9 @@ describe("GroupDetail", () => {
       expect(await screen.findByRole("heading", { name: "Parish Potluck" })).toBeInTheDocument();
       expect(screen.getByText("Cancelled")).toBeInTheDocument();
       expect(screen.getByText("6:30 – 8:00 PM", { exact: false })).toBeInTheDocument();
-      expect(screen.getByRole("link", { name: "Parish Hall" })).toBeInTheDocument();
+      expect(
+        screen.getByRole("link", { name: "Open Parish Hall in Google Maps" })
+      ).toBeInTheDocument();
       // No RSVP side at all.
       expect(screen.queryByRole("group", { name: "Your RSVP" })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "More guests" })).not.toBeInTheDocument();
@@ -3987,7 +3989,7 @@ describe("GroupDetail", () => {
         expect(
           await screen.findByRole("heading", { level: 1, name: "Parish Picnic" })
         ).toBeInTheDocument();
-        expect(screen.getByRole("link", { name: "The Hall" })).toHaveAttribute(
+        expect(screen.getByRole("link", { name: "Open The Hall in Google Maps" })).toHaveAttribute(
           "href",
           expect.stringContaining("google.com/maps/search")
         );
