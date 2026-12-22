@@ -330,6 +330,11 @@ export function GroupDetail() {
    * starting below it -- unless something is stacked above them (a notice, the
    * join requests), which would be hidden under the buttons.
    */
+  const membersLine = `${group.memberCount} ${group.memberCount === 1 ? "member" : "members"} · ${
+    group.parishWide ? "Parish wide" : groupVisibilityLabel(group.visibility)
+  }`;
+  const sectionLabel = SECTIONS.find((section) => section.tab === tab)?.label;
+
   const overlapHeader =
     !actionError &&
     !group.archivedAt &&
@@ -358,9 +363,10 @@ export function GroupDetail() {
       ) : (
         <GroupHeader
           title={group.title}
-          subtitle={`${group.memberCount} ${group.memberCount === 1 ? "member" : "members"} · ${
-            group.parishWide ? "Parish wide" : groupVisibilityLabel(group.visibility)
-          }`}
+          // Who is in it on Messages, which is the group itself; on any other
+          // section, the name of that section, so the top says where you are.
+          subtitle={tab === "messages" ? membersLine : (sectionLabel ?? membersLine)}
+          details={membersLine}
           sections={SECTIONS.map((section) => ({
             key: section.tab,
             label: section.label,
@@ -368,8 +374,7 @@ export function GroupDetail() {
           }))}
           current={tab}
           onPick={(key) => setTab(key as Tab)}
-          memberCount={group.memberCount}
-          onMembers={() => setShowMembers(true)}
+          onDetails={() => setShowMembers(true)}
         />
       )}
       <header className="mb-2 hidden md:block">

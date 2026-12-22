@@ -416,6 +416,21 @@ describe("the bottom bar", () => {
     });
   });
 
+  it("opens the menu with no band of colour crossing it", async () => {
+    renderShell();
+    await openMenu();
+    expect(menu().querySelector(".glass-sheen")).toBeNull();
+    expect(menu().querySelector(".glass-pane")).not.toBeNull();
+  });
+
+  it("opens the notifications the same way", async () => {
+    renderShell();
+    await userEvent.click(screen.getAllByRole("button", { name: "Notifications" })[0]!);
+    const panel = await screen.findByRole("dialog", { name: "Notifications" });
+    expect(panel.querySelector(".glass-sheen")).toBeNull();
+    expect(panel.querySelector(".glass-pane")).not.toBeNull();
+  });
+
   it("opens and closes the menu from its button", async () => {
     renderShell();
     expect(menu()).toHaveAttribute("data-open", "false");

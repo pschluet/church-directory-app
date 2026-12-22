@@ -4216,7 +4216,10 @@ describe("GroupDetail in the phone's header", () => {
         <NavStackProvider>
           <Routes>
             <Route path="/groups/:id" element={<GroupDetail />} />
+            <Route path="/groups/:id/messages" element={<GroupDetail />} />
             <Route path="/groups/:id/files" element={<GroupDetail />} />
+            <Route path="/groups/:id/events" element={<GroupDetail />} />
+            <Route path="/groups/:id/signups" element={<GroupDetail />} />
             <Route path="/groups/:id/threads/:postId" element={<GroupDetail />} />
           </Routes>
           <Where />
@@ -4268,7 +4271,81 @@ describe("GroupDetail in the phone's header", () => {
       "aria-current",
       "page"
     );
-    expect(card.getByRole("button", { name: /Members/ })).toHaveTextContent("3");
+    // Who is in it, under the name, whichever section is showing.
+    expect(card.getByText("3 members · Public")).toBeInTheDocument();
+    expect(card.getByRole("button", { name: "Settings & Details" })).toBeInTheDocument();
+  });
+
+  it("has no band of colour crossing it as it opens", async () => {
+    stub();
+    renderInShell();
+    await userEvent.click(await slot().findByRole("button", { name: /Youth Group/ }));
+    const card = await screen.findByRole("dialog", { name: "Youth Group menu" });
+    expect(card.querySelector(".glass-sheen")).toBeNull();
+    expect(card.querySelector(".glass-pane")).not.toBeNull();
+  });
+
+  describe("under the name", () => {
+    /** The routes a section is at, and what they ask the API for. */
+    function stubSections() {
+      stub();
+      const base = apiMock.getMockImplementation()!;
+      apiMock.mockImplementation((path: string, options?: unknown) =>
+        path === "/groups/g1/events"
+          ? Promise.resolve({ events: [] })
+          : path === "/groups/g1/signups"
+            ? Promise.resolve({ signups: [] })
+            : base(path, options)
+      );
+    }
+    const pill = () => slot().findByRole("button", { name: /Youth Group/ });
+
+    it("says who is in the group on Messages", async () => {
+      stubSections();
+      renderInShell("/groups/g1");
+      expect(await pill()).toHaveTextContent("3 members · Public");
+    });
+
+    it.each([
+      ["files", "Files"],
+      ["events", "Events"],
+      ["signups", "Sign-ups"],
+    ])("names the section instead on %s", async (tab, label) => {
+      stubSections();
+      renderInShell(`/groups/g1/${tab}`);
+      const button = await pill();
+      expect(button).toHaveTextContent(label);
+      expect(button).not.toHaveTextContent("members");
+    });
+
+    it("changes as a section is picked, and goes back to who is in it on Messages", async () => {
+      stubSections();
+      renderInShell("/groups/g1");
+      await userEvent.click(await pill());
+      const card = await screen.findByRole("dialog", { name: "Youth Group menu" });
+      await userEvent.click(within(card).getByRole("button", { name: "Events" }));
+      await waitFor(() => expect(where()).toBe("/groups/g1/events"));
+      expect(await pill()).toHaveTextContent("Events");
+
+      await userEvent.click(await pill());
+      await userEvent.click(
+        within(await screen.findByRole("dialog", { name: "Youth Group menu" })).getByRole(
+          "button",
+          { name: "Messages" }
+        )
+      );
+      // Messages has its own address, as every section does.
+      await waitFor(() => expect(where()).toBe("/groups/g1/messages"));
+      expect(await pill()).toHaveTextContent("3 members · Public");
+    });
+
+    it("keeps who is in the group in the card, on whichever section is showing", async () => {
+      stubSections();
+      renderInShell("/groups/g1/files");
+      await userEvent.click(await pill());
+      const card = await screen.findByRole("dialog", { name: "Youth Group menu" });
+      expect(within(card).getByText("3 members · Public")).toBeInTheDocument();
+    });
   });
 
   it("goes to a section and folds away, without adding a step to the way back", async () => {
@@ -4298,13 +4375,15 @@ describe("GroupDetail in the phone's header", () => {
     await waitFor(() => expect(card).toHaveAttribute("data-open", "false"));
   });
 
-  it("opens the members sheet from its Members row", async () => {
+  it("opens the group's sheet from Settings & Details, a gear", async () => {
     stub();
     renderInShell();
     await userEvent.click(await slot().findByRole("button", { name: /Youth Group/ }));
     const card = await screen.findByRole("dialog", { name: "Youth Group menu" });
 
-    await userEvent.click(within(card).getByRole("button", { name: /Members/ }));
+    const row = within(card).getByRole("button", { name: "Settings & Details" });
+    expect(row.querySelector("svg circle")).not.toBeNull();
+    await userEvent.click(row);
 
     // The sheet that already held the member list, notifications and leaving.
     expect(await screen.findByRole("dialog", { name: "Youth Group" })).toBeInTheDocument();

@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { GlassPane } from "./GlassPane";
 import { HeaderSlot } from "./HeaderSlot";
 import { Link } from "./nav";
+import { GearIcon } from "./navIcons";
 import { usePresence } from "./usePresence";
 
 /**
@@ -53,20 +54,22 @@ function ChevronDown({ open }: { open: boolean }) {
 export function GroupHeader({
   title,
   subtitle,
+  details,
   sections,
   current,
   onPick,
-  memberCount,
-  onMembers,
+  onDetails,
 }: {
   title: string;
+  /** Under the name in the pill: where in the group you are. */
   subtitle: string;
+  /** Under the name in the card, whichever section is showing: who is in the group. */
+  details: string;
   sections: GroupSection[];
   current: string;
   onPick: (key: string) => void;
-  memberCount: number;
-  /** Opens the members sheet, which holds the member list, notifications and leaving. */
-  onMembers: () => void;
+  /** Opens the group's sheet, which holds the member list, notifications and leaving. */
+  onDetails: () => void;
 }) {
   const [open, setOpen] = useState(false);
   // Still rendered for as long as `.glass-pop` takes to close.
@@ -129,7 +132,7 @@ export function GroupHeader({
             inert={!open}
             className="glass-pop glass-group fixed z-50 flex flex-col text-left"
           >
-            <GlassPane sheen />
+            <GlassPane />
             <div className="min-h-0 overflow-y-auto overscroll-contain p-2">
               <div
                 className="glass-pop-item flex items-center gap-1 pb-2"
@@ -156,7 +159,7 @@ export function GroupHeader({
                     <path d="M6 6l12 12M18 6 6 18" />
                   </svg>
                 </button>
-                <Titles title={title} subtitle={subtitle} />
+                <Titles title={title} subtitle={details} />
               </div>
 
               <nav aria-label="Group sections">
@@ -199,26 +202,14 @@ export function GroupHeader({
                   type="button"
                   onClick={() => {
                     setOpen(false);
-                    onMembers();
+                    onDetails();
                   }}
                   className="tap-target flex w-full items-center gap-3 rounded-full px-4 py-2 text-left font-bold text-ink active:bg-white/60"
                 >
-                  <svg
-                    aria-hidden="true"
-                    viewBox="0 0 24 24"
-                    className="h-5 w-5 shrink-0 text-ink-muted"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.75"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <circle cx="9" cy="8" r="3.5" />
-                    <path d="M2.5 19.5c.4-3.6 2.9-5.5 6.5-5.5s6.1 1.9 6.5 5.5" />
-                    <path d="M15.5 4.9a3.5 3.5 0 0 1 0 6.2M18 14.6c2 .8 3.2 2.5 3.5 4.9" />
-                  </svg>
-                  <span className="flex-1">Members</span>
-                  <span className="font-normal text-ink-muted">{memberCount}</span>
+                  <span className="text-ink-muted">
+                    <GearIcon className="h-5 w-5" />
+                  </span>
+                  <span className="flex-1">Settings &amp; Details</span>
                   <svg
                     aria-hidden="true"
                     viewBox="0 0 20 20"

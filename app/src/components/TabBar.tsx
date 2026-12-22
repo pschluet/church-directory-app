@@ -244,7 +244,7 @@ export function TabBar({ entries, footer }: { entries: MenuEntry[]; footer: Reac
         inert={!menuOpen || hidden}
         className="glass-menu glass-pop fixed z-40 flex flex-col"
       >
-        <GlassPane sheen />
+        <GlassPane />
         <div className="min-h-0 overflow-y-auto overscroll-contain p-2">
           <nav aria-label="More">
             <ul>

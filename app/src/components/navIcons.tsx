@@ -79,6 +79,16 @@ export function PrayerIcon({ className, filled }: IconProps) {
   );
 }
 
+/** A cog: eight teeth round a hub. Drawn from geometry, so the teeth are even. */
+export function GearIcon({ className }: IconProps) {
+  return (
+    <Glyph className={className}>
+      <path d="M9.84 4.92 L10.33 2.55 L13.67 2.55 L14.16 4.92 L15.47 5.47 L17.51 4.14 L19.86 6.49 L18.53 8.53 L19.08 9.84 L21.45 10.33 L21.45 13.67 L19.08 14.16 L18.53 15.47 L19.86 17.51 L17.51 19.86 L15.47 18.53 L14.16 19.08 L13.67 21.45 L10.33 21.45 L9.84 19.08 L8.53 18.53 L6.49 19.86 L4.14 17.51 L5.47 15.47 L4.92 14.16 L2.55 13.67 L2.55 10.33 L4.92 9.84 L5.47 8.53 L4.14 6.49 L6.49 4.14 L8.53 5.47Z" />
+      <circle cx="12" cy="12" r="3" />
+    </Glyph>
+  );
+}
+
 export function MenuIcon({ className }: IconProps) {
   return (
     <Glyph className={className}>

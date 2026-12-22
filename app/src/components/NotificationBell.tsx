@@ -293,7 +293,7 @@ export function NotificationBell({
             className="glass-notices glass-pop relative isolate"
             style={{ "--bell-shift": `${shift}px` } as object}
           >
-            <GlassPane sheen />
+            <GlassPane />
             <div className="overflow-hidden rounded-[inherit]">
               <div className="glass-pop-item flex items-center justify-between gap-2 border-b border-ink/10 px-4 py-2.5">
                 <div className="flex min-w-0 items-center gap-2">
