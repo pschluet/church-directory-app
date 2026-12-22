@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -5,6 +6,8 @@ import { useLocation } from "react-router";
 import { renderWithProviders } from "./utils";
 import type { AuditActorDto, AuditLogEntryDto, AuditLogFilterOptionsDto } from "@shared";
 import { AuditLog } from "../src/pages/AuditLog";
+import { HeaderSlotProvider } from "../src/components/HeaderSlot";
+import { formatDayLabel } from "../src/lib/format";
 
 const api = vi.fn();
 vi.mock("../src/lib/api", () => ({
@@ -656,5 +659,131 @@ describe("AuditLog", () => {
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText("Not allowed")).toBeInTheDocument();
     expect(within(alert).getByRole("button", { name: /try again/i })).toBeInTheDocument();
+  });
+});
+
+/*
+ * On a phone the day being read is a pill in the shell's top row, between the
+ * back button and the bell, rather than a heading pinned under a header that is
+ * now only two buttons over the page. The shell is stood in for by an element
+ * handed down the way AppShell hands its own; jsdom lays nothing out, so where
+ * each day's section is on the screen is stubbed.
+ */
+describe("AuditLog's day pill", () => {
+  function SlotHost({ children }: { children: React.ReactNode }) {
+    const [slot, setSlot] = useState<HTMLElement | null>(null);
+    return (
+      <HeaderSlotProvider value={slot}>
+        <div ref={setSlot} data-testid="header-slot" />
+        {children}
+      </HeaderSlotProvider>
+    );
+  }
+
+  const key = (date: Date) =>
+    [
+      date.getFullYear(),
+      String(date.getMonth() + 1).padStart(2, "0"),
+      String(date.getDate()).padStart(2, "0"),
+    ].join("-");
+  const earlier = new Date(Date.now() - 3 * 86_400_000);
+  const TODAY = key(new Date());
+  const EARLIER = key(earlier);
+
+  /** Where each day's section sits, by its `data-audit-day`. Everything else is at zero. */
+  function placeSections(places: Record<string, { top: number; bottom: number }>) {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element
+    ) {
+      const where = places[(this as HTMLElement).dataset?.auditDay ?? ""] ?? { top: 0, bottom: 0 };
+      return { ...where, left: 0, right: 0, width: 0, height: 0, x: 0, y: where.top } as DOMRect;
+    });
+  }
+
+  const scroll = () => act(() => void window.dispatchEvent(new Event("scroll")));
+  const pill = () => screen.queryByTestId("day-pill");
+
+  function renderInShell() {
+    respondWith(() => ({
+      entries: [
+        entry({ id: "1" }),
+        entry({
+          id: "2",
+          createdAt: earlier.toISOString(),
+          target: { label: "Boris", missing: false },
+        }),
+      ],
+      nextCursor: null,
+    }));
+    return renderWithProviders(
+      <SlotHost>
+        <AuditLog />
+      </SlotHost>,
+      { initialEntries: ["/audit-log"] }
+    );
+  }
+
+  beforeEach(() => {
+    api.mockReset();
+    document.documentElement.style.setProperty("--app-header-height", "100px");
+  });
+  afterEach(() => {
+    document.documentElement.style.removeProperty("--app-header-height");
+  });
+
+  it("has nothing to say while every day's heading is still on the screen", async () => {
+    placeSections({ [TODAY]: { top: 300, bottom: 700 }, [EARLIER]: { top: 700, bottom: 1100 } });
+    renderInShell();
+    await screen.findByText("Boris");
+    expect(pill()).toBeNull();
+  });
+
+  it("names the day in the top row once its heading has gone up under the header", async () => {
+    placeSections({ [TODAY]: { top: -200, bottom: 400 }, [EARLIER]: { top: 400, bottom: 800 } });
+    renderInShell();
+    await screen.findByText("Boris");
+
+    const named = await screen.findByTestId("day-pill");
+    expect(named).toHaveTextContent("Today");
+    expect(screen.getByTestId("header-slot")).toContainElement(named);
+    // The headings carry the days for a screen reader; the pill only repeats one.
+    expect(named).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("hands over to the next day as that day reaches the header, and back", async () => {
+    placeSections({ [TODAY]: { top: -200, bottom: 400 }, [EARLIER]: { top: 400, bottom: 800 } });
+    renderInShell();
+    await screen.findByText("Boris");
+    expect(await screen.findByTestId("day-pill")).toHaveTextContent("Today");
+
+    placeSections({ [TODAY]: { top: -600, bottom: 90 }, [EARLIER]: { top: 90, bottom: 500 } });
+    scroll();
+    await waitFor(() => expect(pill()).toHaveTextContent(formatDayLabel(EARLIER)));
+
+    placeSections({ [TODAY]: { top: -200, bottom: 400 }, [EARLIER]: { top: 400, bottom: 800 } });
+    scroll();
+    await waitFor(() => expect(pill()).toHaveTextContent("Today"));
+  });
+
+  it("goes away again at the top of the page", async () => {
+    placeSections({ [TODAY]: { top: -200, bottom: 400 }, [EARLIER]: { top: 400, bottom: 800 } });
+    renderInShell();
+    await screen.findByText("Boris");
+    expect(await screen.findByTestId("day-pill")).toBeInTheDocument();
+
+    placeSections({ [TODAY]: { top: 300, bottom: 700 }, [EARLIER]: { top: 700, bottom: 1100 } });
+    scroll();
+    await waitFor(() => expect(pill()).toBeNull());
+  });
+
+  it("leaves the headings ordinary on a phone and pinned from md up", async () => {
+    placeSections({ [TODAY]: { top: 300, bottom: 700 }, [EARLIER]: { top: 700, bottom: 1100 } });
+    renderInShell();
+    await screen.findByText("Boris");
+
+    const heading = screen.getByRole("heading", { name: "Today" });
+    expect(heading).toHaveClass("md:sticky", "md:top-[var(--app-header-height)]");
+    // Not `sticky` on its own, which would pin it on a phone too.
+    expect(heading.className.split(/\s+/)).not.toContain("sticky");
   });
 });

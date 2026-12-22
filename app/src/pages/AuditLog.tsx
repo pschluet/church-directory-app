@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
@@ -22,6 +22,8 @@ import {
   parseIsoDate,
 } from "../lib/format";
 import { AuditChanges } from "../components/AuditChanges";
+import { GlassPane } from "../components/GlassPane";
+import { HeaderSlot } from "../components/HeaderSlot";
 import { useInfiniteScroll } from "../components/useInfiniteScroll";
 import { LookupPicker } from "../components/LookupPicker";
 import { Link } from "../components/nav";
@@ -259,6 +261,7 @@ export function AuditLog() {
         )
       ) : (
         <>
+          <DayPill days={days} />
           <EntryList days={days} now={now} isSuperAdmin={isSuperAdmin} />
 
           {/*
@@ -701,6 +704,73 @@ function groupByDay(entries: AuditLogEntryDto[]): Day[] {
   return days;
 }
 
+function dayLabel(key: string): string {
+  return formatRelativeDay(key) ?? formatDayLabel(key);
+}
+
+/**
+ * The day being read, in the phone's top row between the back button and the
+ * bell, once its own heading has scrolled up under the header.
+ *
+ * It is the last day whose section has started above the bottom of the header
+ * and not yet finished -- the sections run in order down the page, so the first
+ * one that starts below it ends the search. Before any heading has gone under
+ * the header there is nothing to say: the headings are on screen.
+ *
+ * Measured on scroll, one frame at a time, from the same `--app-header-height`
+ * AppShell publishes. The pill is only a name for what is already in the list,
+ * so a screen reader is left to the headings.
+ */
+function DayPill({ days }: { days: Day[] }) {
+  const [current, setCurrent] = useState<string | null>(null);
+
+  useEffect(() => {
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const headerBottom =
+        parseFloat(
+          getComputedStyle(document.documentElement).getPropertyValue("--app-header-height")
+        ) || 0;
+      let found: string | null = null;
+      for (const section of document.querySelectorAll<HTMLElement>("[data-audit-day]")) {
+        const box = section.getBoundingClientRect();
+        if (box.top > headerBottom) break;
+        if (box.bottom > headerBottom) found = section.dataset.auditDay ?? null;
+      }
+      setCurrent(found);
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+    };
+  }, [days]);
+
+  if (!current) return null;
+  return (
+    <HeaderSlot>
+      <div
+        aria-hidden="true"
+        data-testid="day-pill"
+        className="glass-in pointer-events-none relative isolate flex h-11 w-full min-w-0 items-center justify-center rounded-full px-4"
+      >
+        <GlassPane />
+        {/* Keyed, so a new day's name fades in rather than just changing. */}
+        <span key={current} className="section-label truncate text-sm font-bold text-ink">
+          {dayLabel(current)}
+        </span>
+      </div>
+    </HeaderSlot>
+  );
+}
+
 function localDayKey(iso: string): string {
   const date = new Date(iso);
   return [
@@ -728,11 +798,11 @@ const EntryList = memo(function EntryList({
   return (
     <div className="space-y-6">
       {days.map((day) => (
-        <section key={day.key}>
+        <section key={day.key} data-audit-day={day.key}>
           {/*
-            Pinned under the app's own sticky header, so the day being read is
-            always named. `top-0` would tuck it behind that header instead --
-            hence the measured offset AppShell publishes.
+            From `md` up this is pinned under the app's own sticky header, so the
+            day being read is always named. `top-0` would tuck it behind that
+            header instead -- hence the measured offset AppShell publishes.
 
             Sticky is scoped to the <section>, which is what makes each heading
             hand over to the next as its own day scrolls past.
@@ -741,9 +811,13 @@ const EntryList = memo(function EntryList({
             opaque band covers it. As a margin it was a transparent strip under
             a pinned heading, and the card sliding up behind showed a sliver of
             its own border through it.
+
+            On a phone it is an ordinary heading: the header there is two glass
+            buttons over the page, not a bar to pin something under, and the day
+            being read goes in the top row instead -- see DayPill.
           */}
-          <h2 className="sticky top-[var(--app-header-height)] z-10 bg-surface pb-3 pt-2 text-sm font-bold text-ink-muted">
-            {formatRelativeDay(day.key) ?? formatDayLabel(day.key)}
+          <h2 className="pb-3 pt-2 text-sm font-bold text-ink-muted md:sticky md:top-[var(--app-header-height)] md:z-10 md:bg-surface">
+            {dayLabel(day.key)}
           </h2>
           <ul className="space-y-2">
             {day.entries.map((entry) => (
