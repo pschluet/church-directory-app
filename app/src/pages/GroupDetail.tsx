@@ -65,6 +65,7 @@ import { Link } from "../components/nav";
 import { EventLocationLink } from "../components/EventLocationLink";
 import { useNavStack } from "../components/NavStack";
 import { TYPING_SIGNAL_INTERVAL_MS, typingLabel, useGroupLive } from "../components/useGroupLive";
+import { GroupHeader, GroupHeaderLink } from "../components/GroupHeader";
 import { useFillViewport } from "../components/useFillViewport";
 import { useInfiniteScroll } from "../components/useInfiniteScroll";
 import { useMarkReadWhenSeen } from "../components/useMarkReadWhenSeen";
@@ -324,9 +325,54 @@ export function GroupDetail() {
   }
   if (!group) return null;
 
+  /*
+   * The messages run up under the header, as they do in Slack, instead of
+   * starting below it -- unless something is stacked above them (a notice, the
+   * join requests), which would be hidden under the buttons.
+   */
+  const overlapHeader =
+    !actionError &&
+    !group.archivedAt &&
+    !group.viewingAsAdmin &&
+    group.pendingJoinRequests.length === 0;
+
   return (
     <>
-      <header className="mb-2">
+      {/* The phone's version is the pill in the top row, which opens into a card
+          of these same sections and the members sheet. This block is from `md` up. */}
+      {postId ? (
+        <GroupHeaderLink
+          title="Thread"
+          subtitle={group.title}
+          to={`/groups/${groupId}`}
+          onClick={(event) => {
+            // Reached from the feed: leaving is a back, not a second push, so the
+            // next Back goes to where you were before the group rather than
+            // bouncing through every feed-to-thread switch.
+            if (canGoBack && (location.state as { fromFeed?: boolean } | null)?.fromFeed) {
+              event.preventDefault();
+              goBack();
+            }
+          }}
+        />
+      ) : (
+        <GroupHeader
+          title={group.title}
+          subtitle={`${group.memberCount} ${group.memberCount === 1 ? "member" : "members"} · ${
+            group.parishWide ? "Parish wide" : groupVisibilityLabel(group.visibility)
+          }`}
+          sections={SECTIONS.map((section) => ({
+            key: section.tab,
+            label: section.label,
+            icon: <SectionGlyph section={section} />,
+          }))}
+          current={tab}
+          onPick={(key) => setTab(key as Tab)}
+          memberCount={group.memberCount}
+          onMembers={() => setShowMembers(true)}
+        />
+      )}
+      <header className="mb-2 hidden md:block">
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-2xl font-bold text-ink md:text-3xl">
@@ -414,6 +460,7 @@ export function GroupDetail() {
 
       {postId && (
         <ThreadView
+          overlapHeader={overlapHeader}
           group={group}
           groupId={groupId}
           postId={postId}
@@ -425,6 +472,7 @@ export function GroupDetail() {
       )}
       {!postId && tab === "messages" && (
         <MessagesTab
+          overlapHeader={overlapHeader}
           group={group}
           groupId={groupId}
           now={now}
@@ -942,6 +990,30 @@ const feedScroll = new Map<string, number | "bottom">();
  * keep it, because a textarea you cannot select in is a textarea you cannot use
  * -- and on iOS one with selection off will not even take typing.
  */
+/*
+ * Running a message pane up under the phone's floating header, as Slack does.
+ *
+ * The pane is pulled up by the header's height (and main's `pt-2`, which is the
+ * 0.5rem in `--app-header-overlap`), so it starts at the top of the window; the
+ * list gets the same amount as padding, so the newest message and the first one
+ * both rest below the buttons and everything in between scrolls beneath them.
+ * `scroll-pt` is for scrollIntoView: a message jumped to must land below them
+ * too. Phone only -- from `md` up the header is a solid bar and stays above.
+ */
+const OVERLAP_PANE = "relative max-md:-mt-[var(--app-header-overlap)]";
+const OVERLAP_SCROLLER =
+  "max-md:pt-[var(--app-header-overlap)] max-md:scroll-pt-[var(--app-header-overlap)]";
+
+/** Fades what scrolls up under the status bar and the buttons, so neither is read over text. */
+function PaneTopFade() {
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-x-0 top-0 z-[1] h-[var(--app-header-overlap)] bg-gradient-to-b from-surface via-surface/85 to-transparent md:hidden"
+    />
+  );
+}
+
 const TOUCH_NO_SELECT =
   "[@media(hover:none)]:select-none [@media(hover:none)]:[-webkit-touch-callout:none] [@media(hover:none)]:[&_textarea]:select-text [@media(hover:none)]:[&_input]:select-text";
 
@@ -1021,6 +1093,7 @@ export function MembersOnly({
 }
 
 function MessagesTab({
+  overlapHeader,
   group,
   groupId,
   now,
@@ -1029,6 +1102,8 @@ function MessagesTab({
   onReport,
   onChanged,
 }: {
+  /** Run up under the phone's header: see `PaneTopFade` and OVERLAP_PANE. */
+  overlapHeader: boolean;
   group: GroupDto;
   groupId: string;
   now: Date;
@@ -1132,10 +1207,10 @@ function MessagesTab({
   usePageScrollLock();
   const paneRef = useRef<HTMLDivElement>(null);
   const paneHeight = useFillViewport(paneRef, {
-    gap: 12,
+    gap: 0,
     min: 120,
     holdWhileTyping: true,
-    clearHomeIndicator: true,
+    alignToBar: true,
   });
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
@@ -1249,15 +1324,18 @@ function MessagesTab({
       ) : (
         <div
           ref={paneRef}
-          className="flex h-[70vh] flex-col"
+          className={`flex h-[70vh] flex-col ${overlapHeader ? OVERLAP_PANE : ""}`}
           style={paneHeight ? { height: paneHeight } : undefined}
         >
+          {overlapHeader && <PaneTopFade />}
           <div
             ref={setScroller}
             onScroll={trackBottom}
             role="log"
             aria-label="Messages"
-            className={`min-h-0 flex-1 overflow-y-auto overscroll-contain ${TOUCH_NO_SELECT}`}
+            className={`min-h-0 flex-1 overflow-y-auto overscroll-contain ${TOUCH_NO_SELECT} ${
+              overlapHeader ? OVERLAP_SCROLLER : ""
+            }`}
           >
             {/* The sentinel loads on its own; the button is for anyone who cannot scroll to it. */}
             <div ref={sentinelRef} aria-hidden="true" />
@@ -1321,7 +1399,9 @@ function MessagesTab({
           >
             {typingLabel(typing)}
           </p>
-          <div className="shrink-0 border-t border-line pt-3">
+          {/* `-mb-2` takes back the 8px the message box leaves below itself for an error
+              that is not there, so it rests exactly on the line a bottom bar would. */}
+          <div className="-mb-2 shrink-0 border-t border-line pt-3">
             {group.canPost || editing ? (
               <>
                 <JoinBar compact group={group} actions={joinActions} />
@@ -1360,6 +1440,7 @@ function MessagesTab({
  * invalidates.
  */
 function ThreadView({
+  overlapHeader,
   group,
   groupId,
   postId,
@@ -1368,6 +1449,7 @@ function ThreadView({
   onReport,
   onChanged,
 }: {
+  overlapHeader: boolean;
   group: GroupDto;
   groupId: string;
   postId: string;
@@ -1405,10 +1487,10 @@ function ThreadView({
   usePageScrollLock();
   const paneRef = useRef<HTMLDivElement>(null);
   const paneHeight = useFillViewport(paneRef, {
-    gap: 12,
+    gap: 0,
     min: 120,
     holdWhileTyping: true,
-    clearHomeIndicator: true,
+    alignToBar: true,
   });
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const atBottom = useRef(true);
@@ -1508,15 +1590,18 @@ function ThreadView({
   return (
     <div
       ref={paneRef}
-      className="flex h-[70vh] flex-col"
+      className={`flex h-[70vh] flex-col ${overlapHeader ? OVERLAP_PANE : ""}`}
       style={paneHeight ? { height: paneHeight } : undefined}
     >
+      {overlapHeader && <PaneTopFade />}
       <div
         ref={scrollRef}
         onScroll={trackBottom}
         role="log"
         aria-label="Thread"
-        className={`min-h-0 flex-1 overflow-y-auto overscroll-contain ${TOUCH_NO_SELECT}`}
+        className={`min-h-0 flex-1 overflow-y-auto overscroll-contain ${TOUCH_NO_SELECT} ${
+          overlapHeader ? OVERLAP_SCROLLER : ""
+        }`}
       >
         <ol>
           <ChatRow
@@ -1571,7 +1656,7 @@ function ThreadView({
         )}
       </div>
 
-      <div className="shrink-0 border-t border-line pt-3">
+      <div className="-mb-2 shrink-0 border-t border-line pt-3">
         {group.canReply || editing ? (
           <>
             <JoinBar compact group={group} actions={joinActions} />

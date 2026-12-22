@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Outlet } from "react-router";
 import { useAuth } from "../context/AuthContext";
 import { useMe } from "../context/MeContext";
@@ -14,6 +14,7 @@ import {
   MyDetailsIcon,
   SettingsIcon,
 } from "./navIcons";
+import { HeaderSlotProvider } from "./HeaderSlot";
 import { NotificationBell } from "./NotificationBell";
 import { SettingsLink } from "./SettingsLink";
 import { TabBar, type MenuEntry } from "./TabBar";
@@ -75,6 +76,8 @@ export function AppShell() {
   useAppBadge();
   const { signOut, email } = useAuth();
   const resetClick = useResetClick();
+  // Where a page may put its own title in the phone's top row. See HeaderSlot.
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
   const headerRef = useRef<HTMLElement>(null);
 
   /*
@@ -157,51 +160,52 @@ export function AppShell() {
    * pane of glass.
    */
   return (
-    <div className="flex min-h-screen flex-col bg-surface">
-      {/* Utility bar: the organization's name, mirroring the parish site's
+    <HeaderSlotProvider value={headerSlot}>
+      <div className="flex min-h-screen flex-col bg-surface">
+        {/* Utility bar: the organization's name, mirroring the parish site's
           address bar. Hidden on phones, where vertical space is precious.
 
           `data-app-utility-bar` takes it out of the sliding page snapshot, the
           same way the header does -- see theme.css. It is chrome, and chrome
           does not travel. */}
-      <div
-        data-app-utility-bar
-        className="hidden bg-primary px-4 py-1.5 text-center text-sm text-white md:block"
-      >
-        {organizationName}
-      </div>
+        <div
+          data-app-utility-bar
+          className="hidden bg-primary px-4 py-1.5 text-center text-sm text-white md:block"
+        >
+          {organizationName}
+        </div>
 
-      <header
-        ref={headerRef}
-        data-app-header
-        /*
-         * On a phone this is only a row for the chevron and the bell to sit in:
-         * no fill, and transparent to taps as well as to the eye, so the page
-         * scrolling under it can still be used between them. It stays `sticky`
-         * rather than `fixed` so each page still starts below the two buttons.
-         */
-        className="pointer-events-none sticky top-0 z-40 pt-[env(safe-area-inset-top)] md:pointer-events-auto md:border-b md:border-line md:bg-surface md:shadow-sm"
-      >
-        <div className="relative mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 md:flex-col md:gap-2 md:py-4">
-          {/*
+        <header
+          ref={headerRef}
+          data-app-header
+          /*
+           * On a phone this is only a row for the chevron and the bell to sit in:
+           * no fill, and transparent to taps as well as to the eye, so the page
+           * scrolling under it can still be used between them. It stays `sticky`
+           * rather than `fixed` so each page still starts below the two buttons.
+           */
+          className="pointer-events-none sticky top-0 z-40 pt-[env(safe-area-inset-top)] md:pointer-events-auto md:border-b md:border-line md:bg-surface md:shadow-sm"
+        >
+          <div className="relative mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 md:flex-col md:gap-2 md:py-4">
+            {/*
             Under `md` the group holds only the chevron: the parish name is hidden
             there. From `md` up `md:contents` dissolves the group: the name is a
             centred child of the column, and the chevron -- absolutely positioned
             against the `relative` container -- leaves the layout alone. That is
             what lets there be one button instead of the two the bell needs below.
           */}
-          <div className="flex min-w-0 items-center gap-1 md:contents">
-            <BackButton />
-            <NavLink
-              to={HOME_PATH}
-              onClick={(event) => resetClick(event, HOME_PATH, "back")}
-              className="hidden min-w-0 text-lg font-bold leading-tight text-ink transition hover:text-accent md:block md:text-center md:text-2xl"
-            >
-              {organizationName}
-            </NavLink>
-          </div>
+            <div className="flex min-w-0 items-center gap-1 md:contents">
+              <BackButton />
+              <NavLink
+                to={HOME_PATH}
+                onClick={(event) => resetClick(event, HOME_PATH, "back")}
+                className="hidden min-w-0 text-lg font-bold leading-tight text-ink transition hover:text-accent md:block md:text-center md:text-2xl"
+              >
+                {organizationName}
+              </NavLink>
+            </div>
 
-          {/*
+            {/*
             The bell has to appear twice, because this row is not the same row at
             both sizes: from `md` up the container turns `md:flex-col` and
             centres, which would drop anything here underneath the title. So the
@@ -211,89 +215,91 @@ export function AppShell() {
             `ml-auto` because the chevron is often absent, leaving this the only
             child -- and `justify-between` puts a lone child on the left.
           */}
-          <div className="pointer-events-auto ml-auto shrink-0 md:hidden">
-            <NotificationBell floating />
+            <div ref={setHeaderSlot} className="pointer-events-none min-w-0 flex-1 md:hidden" />
+            <div className="pointer-events-auto ml-auto shrink-0 md:hidden">
+              <NotificationBell floating />
+            </div>
+
+            {/* From md up only. On a phone, TabBar is the navigation. */}
+            <nav id="main-nav" aria-label="Main" data-testid="main-nav" className="hidden md:block">
+              <ul className="flex flex-wrap justify-center gap-1">
+                {items.map((item) => (
+                  <li key={item.to}>
+                    <NavLink
+                      to={item.to}
+                      className={({ isActive }) =>
+                        `tap-target flex items-center rounded-md px-3 py-1.5 font-bold transition ${
+                          isActive
+                            ? "bg-primary/10 text-primary"
+                            : "text-ink hover:bg-surface-muted hover:text-accent"
+                        }`
+                      }
+                    >
+                      {item.label}
+                    </NavLink>
+                  </li>
+                ))}
+              </ul>
+            </nav>
           </div>
 
-          {/* From md up only. On a phone, TabBar is the navigation. */}
-          <nav id="main-nav" aria-label="Main" data-testid="main-nav" className="hidden md:block">
-            <ul className="flex flex-wrap justify-center gap-1">
-              {items.map((item) => (
-                <li key={item.to}>
-                  <NavLink
-                    to={item.to}
-                    className={({ isActive }) =>
-                      `tap-target flex items-center rounded-md px-3 py-1.5 font-bold transition ${
-                        isActive
-                          ? "bg-primary/10 text-primary"
-                          : "text-ink hover:bg-surface-muted hover:text-accent"
-                      }`
-                    }
-                  >
-                    {item.label}
-                  </NavLink>
-                </li>
-              ))}
-            </ul>
-          </nav>
-        </div>
-
-        {/* The desktop account row; on a phone this is in the glass menu.
+          {/* The desktop account row; on a phone this is in the glass menu.
             A super admin's organization switcher shares it, on the left, rather
             than taking a row of its own under the nav. */}
-        <div
-          data-testid="account-row"
-          className="mx-auto hidden max-w-6xl items-center gap-4 px-4 pb-2 text-sm text-ink-muted md:flex"
-        >
-          {organizationSwitcher}
-          <div className="ml-auto flex items-center gap-4">
-            <NotificationBell />
-            <SettingsLink />
-            <span>{email ?? me?.appUser.email}</span>
-            <button
-              type="button"
-              onClick={() => void signOut()}
-              className="font-bold text-primary transition hover:text-accent"
-            >
-              Sign out
-            </button>
-          </div>
-        </div>
-      </header>
-
-      {/* max-w keeps content readable rather than stretching across a wide
-          monitor; px scales up with the viewport. */}
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-6 pt-2 md:px-6 md:py-10">
-        <Outlet />
-      </main>
-      <Toaster />
-
-      {/* The extra room under the text is for the bottom bar to float over. */}
-      <footer className="mt-8 bg-primary px-4 pb-[calc(1.5rem+var(--app-tab-bar-clearance))] pt-6 text-center text-sm text-white/90">
-        <p>{organizationName}</p>
-        <p className="mt-1 text-white/70">
-          Parish directory — please keep your details up to date.
-        </p>
-      </footer>
-
-      <TabBar
-        entries={MENU_ITEMS.filter(allowed)}
-        footer={
-          <div className="space-y-3 text-sm text-ink-muted">
+          <div
+            data-testid="account-row"
+            className="mx-auto hidden max-w-6xl items-center gap-4 px-4 pb-2 text-sm text-ink-muted md:flex"
+          >
             {organizationSwitcher}
-            <div className="flex items-center justify-between gap-3">
-              <p className="min-w-0 truncate">{email ?? me?.appUser.email}</p>
+            <div className="ml-auto flex items-center gap-4">
+              <NotificationBell />
+              <SettingsLink />
+              <span>{email ?? me?.appUser.email}</span>
               <button
                 type="button"
                 onClick={() => void signOut()}
-                className="tap-target shrink-0 font-bold text-primary"
+                className="font-bold text-primary transition hover:text-accent"
               >
                 Sign out
               </button>
             </div>
           </div>
-        }
-      />
-    </div>
+        </header>
+
+        {/* max-w keeps content readable rather than stretching across a wide
+          monitor; px scales up with the viewport. */}
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-6 pt-2 md:px-6 md:py-10">
+          <Outlet />
+        </main>
+        <Toaster />
+
+        {/* The extra room under the text is for the bottom bar to float over. */}
+        <footer className="mt-8 bg-primary px-4 pb-[calc(1.5rem+var(--app-tab-bar-clearance))] pt-6 text-center text-sm text-white/90">
+          <p>{organizationName}</p>
+          <p className="mt-1 text-white/70">
+            Parish directory — please keep your details up to date.
+          </p>
+        </footer>
+
+        <TabBar
+          entries={MENU_ITEMS.filter(allowed)}
+          footer={
+            <div className="space-y-3 text-sm text-ink-muted">
+              {organizationSwitcher}
+              <div className="flex items-center justify-between gap-3">
+                <p className="min-w-0 truncate">{email ?? me?.appUser.email}</p>
+                <button
+                  type="button"
+                  onClick={() => void signOut()}
+                  className="tap-target shrink-0 font-bold text-primary"
+                >
+                  Sign out
+                </button>
+              </div>
+            </div>
+          }
+        />
+      </div>
+    </HeaderSlotProvider>
   );
 }

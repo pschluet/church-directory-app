@@ -6,6 +6,7 @@ import { NavStackProvider } from "../src/components/NavStack";
 import { QueryClientProvider } from "@tanstack/react-query";
 import type { MeDto, Role } from "@shared";
 import { AppShell } from "../src/components/AppShell";
+import { HeaderSlot } from "../src/components/HeaderSlot";
 import { testQueryClient, chooseOption } from "./utils";
 
 /*
@@ -123,6 +124,17 @@ function renderShell(
             <Route path="groups/:id/threads/:postId" element={<p>Thread page</p>} />
             <Route path="groups/:id/files" element={<p>Files page</p>} />
             <Route path="prayer-requests" element={<p>Prayer page</p>} />
+            <Route
+              path="titled"
+              element={
+                <>
+                  <HeaderSlot>
+                    <button type="button">Group pill</button>
+                  </HeaderSlot>
+                  <p>Titled page</p>
+                </>
+              }
+            />
             <Route path="families" element={<p>Families page</p>} />
             <Route
               path="people/:id"
@@ -249,6 +261,42 @@ describe("AppShell navigation", () => {
     // only one is visible at a time by breakpoint.
     await userEvent.click(screen.getAllByRole("button", { name: /sign out/i })[0]!);
     expect(signOut).toHaveBeenCalled();
+  });
+});
+
+describe("the title slot", () => {
+  it("puts a page's own title in the phone's top row, between the chevron and the bell", async () => {
+    renderShell("USER", [], "/titled");
+    const pill = await screen.findByRole("button", { name: "Group pill" });
+    const header = pill.closest("[data-app-header]")!;
+    expect(header).toBeInTheDocument();
+
+    // The row's own children, in order: the back group, the slot, the bell's.
+    const slot = pill.parentElement!;
+    expect(slot).toHaveClass("md:hidden", "flex-1");
+    const row = slot.parentElement!;
+    const order = Array.from(row.children);
+    const bell = within(header as HTMLElement).getAllByRole("button", {
+      name: "Notifications",
+    })[0]!;
+    expect(order.indexOf(slot)).toBeLessThan(order.findIndex((child) => child.contains(bell)));
+  });
+
+  it("lets taps through the row except on what is in it", async () => {
+    renderShell("USER", [], "/titled");
+    const pill = await screen.findByRole("button", { name: "Group pill" });
+    // The header and the slot are transparent to taps; a page's own control opts back in
+    // (GroupHeader's pill carries pointer-events-auto), so the messages under the
+    // row between the buttons stay scrollable.
+    expect(pill.parentElement).toHaveClass("pointer-events-none");
+    expect(pill.closest("[data-app-header]")).toHaveClass("pointer-events-none");
+  });
+
+  it("leaves the row empty on a page with no title of its own", () => {
+    renderShell();
+    const slot = document.querySelector("[data-app-header] .flex-1.md\\:hidden");
+    expect(slot).toBeInTheDocument();
+    expect(slot).toBeEmptyDOMElement();
   });
 });
 

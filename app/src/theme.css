@@ -63,6 +63,9 @@
      * than sticky in the wrong place.
      */
     --app-header-height: 0px;
+    /* The header plus the 0.5rem of `main`'s top padding below it: how far a
+       message pane is pulled up to run under the phone's header. */
+    --app-header-overlap: calc(var(--app-header-height) + 0.5rem);
 
     /* What the phone's bottom bar covers, gap and home indicator included. Set
        below while the bar is on screen (`data-tab-bar`, from TabBar). */
@@ -646,6 +649,15 @@
     max-height: calc(100dvh - var(--app-tab-bar-clearance) - 1.5rem);
     /* The middle of the Menu tab. */
     transform-origin: calc(100% - 2.75rem) calc(100% + 2.25rem);
+  }
+  /* A group's card, which swells out of the pill in the top row. */
+  .glass-group {
+    top: calc(env(safe-area-inset-top) + 0.5rem);
+    left: 0.75rem;
+    right: 0.75rem;
+    max-height: calc(100dvh - env(safe-area-inset-top) - 1.5rem);
+    /* The middle of the pill. */
+    transform-origin: 50% 1.75rem;
   }
   .glass-notices {
     /* The middle of the bell. */

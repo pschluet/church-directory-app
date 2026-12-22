@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Editor } from "@tiptap/react";
@@ -24,6 +25,7 @@ import { SignupDetail } from "../src/pages/SignupDetail";
 import type { GroupAttachmentPicker } from "../src/components/useGroupAttachmentPicker";
 import { renderWithProviders, chooseOption, stubDownload } from "./utils";
 import { Toaster } from "../src/components/ui";
+import { HeaderSlotProvider } from "../src/components/HeaderSlot";
 import { Route, Routes, useLocation, useNavigationType } from "react-router";
 
 /*
@@ -4188,6 +4190,222 @@ describe("GroupDetail", () => {
       expect(screen.getByRole("menuitem", { name: "PDF flyer" })).toBeInTheDocument();
       await userEvent.click(screen.getByRole("menuitem", { name: "Copy link" }));
       expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/s/${TOKEN}`);
+    });
+  });
+});
+
+/*
+ * On a phone the group's name, member count and sections are a pill in the
+ * shell's top row that opens into a card, as Slack does a channel. The shell is
+ * stood in for by an element handed down the same way AppShell hands its own.
+ */
+describe("GroupDetail in the phone's header", () => {
+  function SlotHost({ children }: { children: React.ReactNode }) {
+    const [slot, setSlot] = useState<HTMLElement | null>(null);
+    return (
+      <HeaderSlotProvider value={slot}>
+        <div ref={setSlot} data-testid="header-slot" />
+        {children}
+      </HeaderSlotProvider>
+    );
+  }
+
+  function renderInShell(path = "/groups/g1") {
+    return renderWithProviders(
+      <SlotHost>
+        <NavStackProvider>
+          <Routes>
+            <Route path="/groups/:id" element={<GroupDetail />} />
+            <Route path="/groups/:id/files" element={<GroupDetail />} />
+            <Route path="/groups/:id/threads/:postId" element={<GroupDetail />} />
+          </Routes>
+          <Where />
+        </NavStackProvider>
+      </SlotHost>,
+      { initialEntries: [path] }
+    );
+  }
+
+  const slot = () => within(screen.getByTestId("header-slot"));
+
+  beforeEach(() => {
+    apiMock.mockReset();
+    adminState.isAdmin = false;
+    seq = 0;
+    resetRecentReactions();
+  });
+
+  it("names the group, and how many are in it, in the top row", async () => {
+    stub({ group: group({ memberCount: 3 }) });
+    renderInShell();
+    expect(await slot().findByRole("button", { name: /Youth Group/ })).toHaveTextContent(
+      "3 members · Public"
+    );
+  });
+
+  it("says Parish wide for a group everyone is in, and member for just one", async () => {
+    stub({ group: group({ parishWide: true, memberCount: 1 }) });
+    renderInShell();
+    expect(await slot().findByRole("button", { name: /Youth Group/ })).toHaveTextContent(
+      "1 member · Parish wide"
+    );
+  });
+
+  it("opens into a card of the sections, with the current one marked", async () => {
+    stub();
+    renderInShell();
+    await userEvent.click(await slot().findByRole("button", { name: /Youth Group/ }));
+
+    const card = within(await screen.findByRole("dialog", { name: "Youth Group menu" }));
+    const sections = within(card.getByRole("navigation", { name: "Group sections" }));
+    expect(sections.getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "Messages",
+      "Files",
+      "Events",
+      "Sign-ups",
+    ]);
+    expect(sections.getByRole("button", { name: "Messages" })).toHaveAttribute(
+      "aria-current",
+      "page"
+    );
+    expect(card.getByRole("button", { name: /Members/ })).toHaveTextContent("3");
+  });
+
+  it("goes to a section and folds away, without adding a step to the way back", async () => {
+    stub();
+    renderInShell();
+    await userEvent.click(await slot().findByRole("button", { name: /Youth Group/ }));
+    const card = await screen.findByRole("dialog", { name: "Youth Group menu" });
+
+    await userEvent.click(within(card).getByRole("button", { name: "Files" }));
+
+    await waitFor(() => expect(where()).toBe("/groups/g1/files"));
+    // Replaced, like the section button it stands in for: a tab is a view, not a page.
+    expect(navType()).toBe("REPLACE");
+    await waitFor(() => expect(card).toHaveAttribute("data-open", "false"));
+    expect(card).toHaveAttribute("inert");
+  });
+
+  it("closes without going anywhere when the section you are in is picked", async () => {
+    stub();
+    renderInShell();
+    await userEvent.click(await slot().findByRole("button", { name: /Youth Group/ }));
+    const card = await screen.findByRole("dialog", { name: "Youth Group menu" });
+
+    await userEvent.click(within(card).getByRole("button", { name: "Messages" }));
+
+    expect(where()).toBe("/groups/g1");
+    await waitFor(() => expect(card).toHaveAttribute("data-open", "false"));
+  });
+
+  it("opens the members sheet from its Members row", async () => {
+    stub();
+    renderInShell();
+    await userEvent.click(await slot().findByRole("button", { name: /Youth Group/ }));
+    const card = await screen.findByRole("dialog", { name: "Youth Group menu" });
+
+    await userEvent.click(within(card).getByRole("button", { name: /Members/ }));
+
+    // The sheet that already held the member list, notifications and leaving.
+    expect(await screen.findByRole("dialog", { name: "Youth Group" })).toBeInTheDocument();
+    await waitFor(() => expect(card).toHaveAttribute("data-open", "false"));
+  });
+
+  it("folds away on Escape and gives focus back to the pill", async () => {
+    stub();
+    renderInShell();
+    const pill = await slot().findByRole("button", { name: /Youth Group/ });
+    await userEvent.click(pill);
+    const card = await screen.findByRole("dialog", { name: "Youth Group menu" });
+
+    await userEvent.keyboard("{Escape}");
+
+    await waitFor(() => expect(card).toHaveAttribute("data-open", "false"));
+    expect(pill).toHaveFocus();
+    expect(pill).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("folds away when the page behind it is tapped", async () => {
+    stub({ pages: [{ posts: [post({ body: "Hello there" })], nextCursor: null }] });
+    renderInShell();
+    await userEvent.click(await slot().findByRole("button", { name: /Youth Group/ }));
+    const card = await screen.findByRole("dialog", { name: "Youth Group menu" });
+
+    await userEvent.click(await screen.findByText("Hello there"));
+
+    await waitFor(() => expect(card).toHaveAttribute("data-open", "false"));
+  });
+
+  it("is not there from md up, where the heading and the section button are", async () => {
+    stub();
+    renderInShell();
+    await screen.findAllByText("Youth Group");
+    // The old block is still rendered, and shown only from `md`.
+    const heading = screen.getByRole("heading", { name: "Youth Group", level: 1 });
+    expect(heading.closest("header")).toHaveClass("hidden", "md:block");
+  });
+
+  it("is a plain way back to the group on a thread, with no card", async () => {
+    const root = post({ body: "Root message" });
+    stub({ thread: { root, replies: [] } });
+    renderInShell(`/groups/g1/threads/${root.id}`);
+
+    const pill = await slot().findByRole("link", { name: /Thread/ });
+    expect(pill).toHaveTextContent("Youth Group");
+    expect(pill).toHaveAttribute("href", "/groups/g1");
+    expect(screen.queryByRole("dialog", { name: "Youth Group menu" })).not.toBeInTheDocument();
+  });
+
+  describe("the messages", () => {
+    it("run up under the header, which a notice above them would hide", async () => {
+      stub({ pages: [{ posts: [post()], nextCursor: null }] });
+      renderInShell();
+      const log = await screen.findByRole("log", { name: "Messages" });
+      expect(log.className).toContain("max-md:pt-[var(--app-header-overlap)]");
+      expect(log.parentElement?.className).toContain("max-md:-mt-[var(--app-header-overlap)]");
+    });
+
+    it("start below the header instead when a notice is stacked above them", async () => {
+      stub({
+        group: group({ archivedAt: "2026-02-01T00:00:00Z" }),
+        pages: [{ posts: [post()], nextCursor: null }],
+      });
+      renderInShell();
+      const log = await screen.findByRole("log", { name: "Messages" });
+      expect(log.className).not.toContain("app-header-overlap");
+      expect(log.parentElement?.className).not.toContain("app-header-overlap");
+    });
+
+    it("start below the header when join requests are waiting above them", async () => {
+      adminState.isAdmin = true;
+      stub({
+        group: group({
+          pendingJoinRequests: [
+            {
+              id: "jr1",
+              groupId: "g1",
+              groupTitle: "Youth Group",
+              personId: "person-bo",
+              personName: "Bo Park",
+              status: "PENDING",
+              requestedAt: "2026-02-01T00:00:00Z",
+              decidedAt: null,
+            },
+          ],
+        }),
+        pages: [{ posts: [post()], nextCursor: null }],
+      });
+      renderInShell();
+      const log = await screen.findByRole("log", { name: "Messages" });
+      expect(log.className).not.toContain("app-header-overlap");
+    });
+
+    it("take back the 8px under the message box, so it rests on the bar's line", async () => {
+      stub({ pages: [{ posts: [post()], nextCursor: null }] });
+      renderInShell();
+      const log = await screen.findByRole("log", { name: "Messages" });
+      const box = log.parentElement?.lastElementChild;
+      expect(box).toHaveClass("-mb-2", "shrink-0");
     });
   });
 });
