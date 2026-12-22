@@ -712,10 +712,14 @@ function dayLabel(key: string): string {
  * The day being read, in the phone's top row between the back button and the
  * bell, once its own heading has scrolled up under the header.
  *
- * It is the last day whose section has started above the bottom of the header
- * and not yet finished -- the sections run in order down the page, so the first
- * one that starts below it ends the search. Before any heading has gone under
- * the header there is nothing to say: the headings are on screen.
+ * It is the last day whose section has started above the bottom of the header --
+ * the sections run in order down the page, so the first one that starts below it
+ * ends the search. Not "the one still on screen": there is a gap between one
+ * day's section and the next, and while the header's edge crosses it no section
+ * contains it, so the pill went away and came back (with its pop-in) every time
+ * the list moved on a day. Once a day has started, the pill stays, and only its
+ * name changes. Before any heading has gone under the header there is nothing to
+ * say: the headings are on screen.
  *
  * Measured on scroll, one frame at a time, from the same `--app-header-height`
  * AppShell publishes. The pill is only a name for what is already in the list,
@@ -736,7 +740,7 @@ function DayPill({ days }: { days: Day[] }) {
       for (const section of document.querySelectorAll<HTMLElement>("[data-audit-day]")) {
         const box = section.getBoundingClientRect();
         if (box.top > headerBottom) break;
-        if (box.bottom > headerBottom) found = section.dataset.auditDay ?? null;
+        found = section.dataset.auditDay ?? null;
       }
       setCurrent(found);
     };

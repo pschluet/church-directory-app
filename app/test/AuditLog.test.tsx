@@ -754,15 +754,47 @@ describe("AuditLog's day pill", () => {
     placeSections({ [TODAY]: { top: -200, bottom: 400 }, [EARLIER]: { top: 400, bottom: 800 } });
     renderInShell();
     await screen.findByText("Boris");
-    expect(await screen.findByTestId("day-pill")).toHaveTextContent("Today");
+    const first = await screen.findByTestId("day-pill");
+    expect(first).toHaveTextContent("Today");
 
     placeSections({ [TODAY]: { top: -600, bottom: 90 }, [EARLIER]: { top: 90, bottom: 500 } });
     scroll();
     await waitFor(() => expect(pill()).toHaveTextContent(formatDayLabel(EARLIER)));
+    // The same pill with a new name, not one that went away and came back.
+    expect(pill()).toBe(first);
 
     placeSections({ [TODAY]: { top: -200, bottom: 400 }, [EARLIER]: { top: 400, bottom: 800 } });
     scroll();
     await waitFor(() => expect(pill()).toHaveTextContent("Today"));
+  });
+
+  it("stays put while the header crosses the gap between two days", async () => {
+    // Today has ended above the header's edge (100px) and the earlier day has not
+    // started yet: the 24px between them. No section is on the edge, and the pill
+    // must not blink out and back in.
+    placeSections({ [TODAY]: { top: -200, bottom: 400 }, [EARLIER]: { top: 400, bottom: 800 } });
+    renderInShell();
+    await screen.findByText("Boris");
+    const first = await screen.findByTestId("day-pill");
+
+    placeSections({ [TODAY]: { top: -700, bottom: 90 }, [EARLIER]: { top: 114, bottom: 600 } });
+    scroll();
+    // Give the frame its chance to run before looking.
+    await act(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
+    expect(pill()).toBe(first);
+    expect(pill()).toHaveTextContent("Today");
+
+    placeSections({ [TODAY]: { top: -720, bottom: 70 }, [EARLIER]: { top: 94, bottom: 580 } });
+    scroll();
+    await waitFor(() => expect(pill()).toHaveTextContent(formatDayLabel(EARLIER)));
+    expect(pill()).toBe(first);
+  });
+
+  it("stays through the end of the list, with the last day still named", async () => {
+    placeSections({ [TODAY]: { top: -900, bottom: -300 }, [EARLIER]: { top: -280, bottom: -20 } });
+    renderInShell();
+    await screen.findByText("Boris");
+    expect(await screen.findByTestId("day-pill")).toHaveTextContent(formatDayLabel(EARLIER));
   });
 
   it("goes away again at the top of the page", async () => {
