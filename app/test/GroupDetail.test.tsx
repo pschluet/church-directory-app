@@ -4283,6 +4283,7 @@ describe("GroupDetail in the phone's header", () => {
     const card = await screen.findByRole("dialog", { name: "Youth Group menu" });
     expect(card.querySelector(".glass-sheen")).toBeNull();
     expect(card.querySelector(".glass-pane")).not.toBeNull();
+    expect(card.querySelector(".overflow-y-auto")).toHaveClass("no-scrollbar");
   });
 
   describe("under the name", () => {

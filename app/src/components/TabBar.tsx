@@ -245,7 +245,7 @@ export function TabBar({ entries, footer }: { entries: MenuEntry[]; footer: Reac
         className="glass-menu glass-pop fixed z-40 flex flex-col"
       >
         <GlassPane />
-        <div className="min-h-0 overflow-y-auto overscroll-contain p-2">
+        <div className="no-scrollbar min-h-0 overflow-y-auto overscroll-contain p-2">
           <nav aria-label="More">
             <ul>
               {entries.map(({ to, label, Icon }, index) => (

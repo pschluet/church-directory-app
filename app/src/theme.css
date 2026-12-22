@@ -328,6 +328,18 @@
   }
 }
 
+/*
+ * No scrollbar, for a panel that scrolls only in case it has to. Android draws a
+ * thumb on any scroll container, and on a glass menu whose content fits it reads
+ * as a stray grey line down the side.
+ */
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
 @utility tap-target {
   /* 44px is the smallest comfortable touch target; matters most for the phone
      links, calendar day cells and inheritance toggles. */

@@ -3,6 +3,7 @@ import { activeTab, conversationParent } from "../src/lib/tabs";
 
 describe("activeTab", () => {
   it.each([
+    ["/", "groups"],
     ["/groups", "groups"],
     ["/groups/g1/events/p1", "groups"],
     ["/directory", "directory"],

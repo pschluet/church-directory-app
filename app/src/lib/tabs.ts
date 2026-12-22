@@ -14,7 +14,9 @@ function under(pathname: string, ...roots: string[]): boolean {
 
 /** The tab a page belongs to. Every page that is not a tab's own is in the menu. */
 export function activeTab(pathname: string): TabKey {
-  if (under(pathname, "/groups")) return "groups";
+  // `/` is Groups, one redirect away: until that lands the bar would otherwise
+  // light Menu for a frame, and the highlight slide across from it on every launch.
+  if (pathname === "/" || under(pathname, "/groups")) return "groups";
   if (under(pathname, "/directory", "/people", "/map")) return "directory";
   if (under(pathname, "/prayer-requests")) return "prayer";
   return "menu";

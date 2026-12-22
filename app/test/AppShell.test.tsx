@@ -97,6 +97,8 @@ function renderShell(
               </NavStackProvider>
             }
           >
+            {/* Where the app opens, a redirect away from Groups. */}
+            <Route index element={<p>Opening</p>} />
             <Route
               path="directory"
               element={
@@ -421,6 +423,22 @@ describe("the bottom bar", () => {
     await openMenu();
     expect(menu().querySelector(".glass-sheen")).toBeNull();
     expect(menu().querySelector(".glass-pane")).not.toBeNull();
+  });
+
+  it("scrolls without drawing a scrollbar, which Android would show as a stray line", async () => {
+    renderShell();
+    await openMenu();
+    expect(menu().querySelector(".overflow-y-auto")).toHaveClass("no-scrollbar");
+  });
+
+  it("lights Groups, not Menu, while the app is still at / on its way there", () => {
+    renderShell("USER", [], "/");
+    expect(within(bar()).getByRole("link", { name: "Groups" })).toHaveAttribute(
+      "aria-current",
+      "page"
+    );
+    // The bar's highlight sits on the first tab, so it does not slide in from Menu.
+    expect(bar().querySelector(".tab-lens")).toHaveStyle({ translate: "0% 0" });
   });
 
   it("opens the notifications the same way", async () => {

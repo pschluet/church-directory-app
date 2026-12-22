@@ -133,7 +133,7 @@ export function GroupHeader({
             className="glass-pop glass-group fixed z-50 flex flex-col text-left"
           >
             <GlassPane />
-            <div className="min-h-0 overflow-y-auto overscroll-contain p-2">
+            <div className="no-scrollbar min-h-0 overflow-y-auto overscroll-contain p-2">
               <div
                 className="glass-pop-item flex items-center gap-1 pb-2"
                 style={{ "--i": 0 } as object}
