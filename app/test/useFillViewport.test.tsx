@@ -73,6 +73,24 @@ describe("useFillViewport", () => {
     expect(measured()).toBe("376");
   });
 
+  it("ends above the phone's bottom bar while that is showing", () => {
+    const real = window.getComputedStyle.bind(window);
+    vi.stubGlobal("getComputedStyle", (element: Element) =>
+      (element as HTMLElement).style.cssText.includes("position: fixed")
+        ? ({ paddingBottom: "84px" } as CSSStyleDeclaration)
+        : real(element)
+    );
+    vi.stubGlobal("innerHeight", 900);
+    document.documentElement.dataset.tabBar = "shown";
+    try {
+      render(<Probe top={300} />);
+      // 900 - 300 - 24 - 84.
+      expect(measured()).toBe("492");
+    } finally {
+      delete document.documentElement.dataset.tabBar;
+    }
+  });
+
   describe("clearHomeIndicator, for a bar that sits at the bottom of the screen", () => {
     function stubInset(paddingBottom: string) {
       const real = window.getComputedStyle.bind(window);

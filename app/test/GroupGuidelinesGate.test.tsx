@@ -25,7 +25,7 @@ function renderGate() {
   return render(
     <MemoryRouter initialEntries={["/groups"]}>
       <Routes>
-        <Route path="/" element={<p>Home page</p>} />
+        <Route path="/directory" element={<p>Directory page</p>} />
         <Route
           path="/groups"
           element={
@@ -83,10 +83,10 @@ describe("GroupGuidelinesGate", () => {
     expect(screen.getByRole("dialog", { name: "Group Guidelines" })).toBeInTheDocument();
   });
 
-  it("goes home on Not now", async () => {
+  it("goes to the directory on Not now, since home is Groups", async () => {
     renderGate();
     await userEvent.click(screen.getByRole("button", { name: "Not now" }));
-    expect(screen.getByText("Home page")).toBeInTheDocument();
+    expect(screen.getByText("Directory page")).toBeInTheDocument();
     expect(apiMock).not.toHaveBeenCalled();
   });
 

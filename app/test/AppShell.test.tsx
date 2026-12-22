@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Link, MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import { NavStackProvider } from "../src/components/NavStack";
@@ -71,12 +71,16 @@ function BrowserBack() {
   );
 }
 
-function renderShell(role: Role = "USER", orgs: { id: string; name: string }[] = []) {
+function renderShell(
+  role: Role = "USER",
+  orgs: { id: string; name: string }[] = [],
+  at = "/directory"
+) {
   meState.role = role;
   meState.availableOrganizations = orgs;
   return render(
     <QueryClientProvider client={testQueryClient()}>
-      <MemoryRouter initialEntries={["/"]}>
+      <MemoryRouter initialEntries={[at]}>
         <Routes>
           {/*
             The shell reads the nav stack for its back chevron, so the provider
@@ -93,17 +97,31 @@ function renderShell(role: Role = "USER", orgs: { id: string; name: string }[] =
             }
           >
             <Route
-              index
+              path="directory"
               element={
                 <>
                   <p>Directory page</p>
                   <Link to="/people/1">Open a person</Link>
                   {/* A push that only changes the query string, which is what
                       Directory's filter checkbox does. */}
-                  <Link to="/?shown=all">Narrow the list</Link>
+                  <Link to="/directory?shown=all">Narrow the list</Link>
                 </>
               }
             />
+            <Route
+              path="groups"
+              element={
+                <>
+                  <p>Groups page</p>
+                  <Link to="/groups/g1">Open a group</Link>
+                </>
+              }
+            />
+            <Route path="groups/:id" element={<p>Chat page</p>} />
+            <Route path="groups/:id/threads/:postId" element={<p>Thread page</p>} />
+            <Route path="groups/:id/files" element={<p>Files page</p>} />
+            <Route path="prayer-requests" element={<p>Prayer page</p>} />
+            <Route path="families" element={<p>Families page</p>} />
             <Route
               path="people/:id"
               element={
@@ -123,6 +141,14 @@ function renderShell(role: Role = "USER", orgs: { id: string; name: string }[] =
   );
 }
 
+const bar = () => screen.getByTestId("tab-bar");
+const menu = () => screen.getByTestId("glass-menu");
+const mainNav = () => screen.getByTestId("main-nav");
+const names = (root: HTMLElement) =>
+  within(root)
+    .getAllByRole("link")
+    .map((link) => link.textContent);
+
 describe("AppShell navigation", () => {
   it("keeps this device's push subscription registered to the signed-in account", () => {
     // The shell is where usePushRegistration is mounted, once, for the same
@@ -140,50 +166,31 @@ describe("AppShell navigation", () => {
 
   it("gives a member only the member pages", () => {
     renderShell("USER");
-    expect(screen.getByRole("link", { name: "Directory" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Special Dates" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Prayer Requests" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Families" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "My Details" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /people & accounts/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Church Settings" })).not.toBeInTheDocument();
+    expect(names(mainNav())).toEqual([
+      "Groups",
+      "Directory",
+      "Special Dates",
+      "Prayer Requests",
+      "Families",
+      "My Details",
+    ]);
+    expect(names(menu())).toEqual(["Special Dates", "Families", "My Details", "Settings"]);
   });
 
-  it("puts a notifications bell and a settings gear in the top right at both sizes", () => {
+  it("has a bell at both sizes, and settings in the menu or beside the desktop bell", () => {
     renderShell();
-    // Twice each: once beside the hamburger on a phone, once in the account row
-    // from md up. Both are in the document; CSS hides one.
+    // Both are in the document; CSS hides one.
     expect(screen.getAllByRole("button", { name: "Notifications" })).toHaveLength(2);
     expect(screen.getAllByRole("link", { name: "Settings" })).toHaveLength(2);
+    expect(within(menu()).getByRole("link", { name: "Settings" })).toBeInTheDocument();
   });
 
-  it("swaps the parish name for a home icon beside the bell, on a phone only", () => {
-    renderShell();
-    // Once, in the phone controls: from md up the parish name and the visible
-    // "Directory" link already go home.
-    const home = screen.getAllByRole("link", { name: "Home" });
-    expect(home).toHaveLength(1);
-    expect(home[0]).toHaveAttribute("href", "/");
-    expect(home[0]!.parentElement?.className).toContain("md:hidden");
-    expect(home[0]!.parentElement).toContainElement(
-      screen.getAllByRole("button", { name: "Notifications" })[0]!
-    );
-
-    // The title is hidden under md and shown from md up, unchanged on desktop.
-    const title = screen.getAllByRole("link", { name: "All Saints" })[0]!;
-    expect(title).toHaveClass("hidden", "md:block");
-  });
-
-  it("puts a groups icon beside the home icon, on a phone only", () => {
-    renderShell();
-    // Twice: the "Groups" item in the nav (the drawer on a phone, the bar from
-    // md up) and the icon in the phone controls.
-    const groups = screen.getAllByRole("link", { name: "Groups" });
-    expect(groups).toHaveLength(2);
-    const icon = groups.find((link) => link.hasAttribute("aria-label"))!;
-    expect(icon).toHaveAttribute("href", "/groups");
-    expect(icon.parentElement?.className).toContain("md:hidden");
-    expect(icon.previousElementSibling).toBe(screen.getByRole("link", { name: "Home" }));
+  it("lets taps between the floating buttons through to the page, on a phone", () => {
+    const { container } = renderShell();
+    const header = container.querySelector("[data-app-header]")!;
+    expect(header).toHaveClass("pointer-events-none", "md:pointer-events-auto");
+    const bell = screen.getAllByRole("button", { name: "Notifications" })[0]!;
+    expect(bell.closest(".pointer-events-auto")).not.toBeNull();
   });
 
   it("keeps settings out of the main navigation", () => {
@@ -197,11 +204,14 @@ describe("AppShell navigation", () => {
 
   it("gives an admin the accounts page and church settings", () => {
     renderShell("ADMIN");
-    expect(screen.getByRole("link", { name: /people & accounts/i })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Church Settings" })).toHaveAttribute(
-      "href",
-      "/admin/church"
-    );
+    for (const nav of [mainNav(), menu()]) {
+      expect(within(nav).getByRole("link", { name: /people & accounts/i })).toBeInTheDocument();
+      expect(within(nav).getByRole("link", { name: "Audit Log" })).toBeInTheDocument();
+      expect(within(nav).getByRole("link", { name: "Church Settings" })).toHaveAttribute(
+        "href",
+        "/admin/church"
+      );
+    }
   });
 
   it("gives a super admin everything, plus an organization switcher", async () => {
@@ -209,9 +219,9 @@ describe("AppShell navigation", () => {
       { id: "org-1", name: "All Saints" },
       { id: "org-2", name: "St. George" },
     ]);
-    expect(screen.getByRole("link", { name: "Church Settings" })).toBeInTheDocument();
+    expect(within(mainNav()).getByRole("link", { name: "Church Settings" })).toBeInTheDocument();
 
-    // Twice, like the bell: in the drawer on a phone (hidden from md up), and
+    // Twice, like the bell: in the menu on a phone (hidden from md up), and
     // sharing the desktop account row with the bell rather than a row of its own.
     const selects = screen.getAllByLabelText(/viewing/i);
     expect(selects).toHaveLength(2);
@@ -233,123 +243,170 @@ describe("AppShell navigation", () => {
 
   it("signs out", async () => {
     renderShell();
-    // Two buttons exist -- one in the drawer, one in the desktop row -- and
+    // Two buttons exist -- one in the menu, one in the desktop row -- and
     // only one is visible at a time by breakpoint.
     await userEvent.click(screen.getAllByRole("button", { name: /sign out/i })[0]!);
     expect(signOut).toHaveBeenCalled();
   });
 });
 
-describe("AppShell responsive behaviour", () => {
+describe("the bottom bar", () => {
   /*
    * jsdom does not apply CSS, so a computed-style assertion would be
-   * meaningless. What can be checked is the mechanism: the hamburger's state,
-   * and that the nav carries the mobile-first classes (hidden by default,
-   * shown from md) rather than the reverse.
+   * meaningless. What can be checked is the mechanism the stylesheet reads.
    */
-  it("keeps the drawer closed to begin with", () => {
+  const openMenu = () => userEvent.click(screen.getByRole("button", { name: /open menu/i }));
+  const lit = () => bar().querySelector('[aria-current="page"]')?.textContent;
+
+  it("is for a phone, and the full navigation for everything wider", () => {
     renderShell();
-    const toggle = screen.getByRole("button", { name: /open menu/i });
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getByTestId("main-nav")).toHaveAttribute("data-variant", "drawer-closed");
+    expect(bar().parentElement).toHaveClass("md:hidden");
+    expect(mainNav()).toHaveClass("hidden", "md:block");
+    expect(names(bar())).toEqual(["Groups", "Directory", "Prayer"]);
+    for (const control of [
+      ...within(bar()).getAllByRole("link"),
+      within(bar()).getByRole("button"),
+    ]) {
+      expect(control).toHaveClass("tap-target");
+    }
   });
 
-  it("opens and closes the drawer from the hamburger", async () => {
-    renderShell();
-    const toggle = screen.getByRole("button", { name: /open menu/i });
+  it("lights the tab a page belongs to, not only the tab's own page", () => {
+    renderShell("USER", [], "/people/1");
+    expect(lit()).toBe("Directory");
+  });
 
-    await userEvent.click(toggle);
-    expect(screen.getByRole("button", { name: /close menu/i })).toHaveAttribute(
-      "aria-expanded",
-      "true"
+  it("lights no tab for a page that lives in the menu", () => {
+    renderShell("USER", [], "/families");
+    expect(bar().querySelector("[aria-current]")).toBeNull();
+    expect(within(menu()).getByRole("link", { name: "Families" })).toHaveAttribute(
+      "aria-current",
+      "page"
     );
-    expect(screen.getByTestId("main-nav")).toHaveAttribute("data-variant", "drawer-open");
-
-    await userEvent.click(screen.getByRole("button", { name: /close menu/i }));
-    expect(screen.getByTestId("main-nav")).toHaveAttribute("data-variant", "drawer-closed");
   });
 
-  it("is mobile-first: the nav is hidden until md, and the hamburger stops at md", () => {
+  it("starts a fresh stack from a tab, without sliding sideways", async () => {
     renderShell();
-    const nav = screen.getByTestId("main-nav");
-    expect(nav.className).toContain("hidden");
-    expect(nav.className).toContain("md:block");
-    expect(nav.className).not.toContain("md:hidden");
+    await userEvent.click(screen.getByRole("link", { name: "Open a person" }));
+    expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument();
 
-    // `md:hidden` sits on the group that holds the phone-side bell and the
-    // hamburger, not on the button itself -- both disappear together at md,
-    // where the desktop copies take over.
-    const phoneControls = screen.getByRole("button", { name: /open menu/i }).parentElement;
-    expect(phoneControls?.className).toContain("md:hidden");
+    await userEvent.click(within(bar()).getByRole("link", { name: "Prayer" }));
+
+    expect(await screen.findByText("Prayer page")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
+    expect(document.documentElement.dataset.nav).toBe("tab");
   });
 
-  it("keeps the hamburger a full-size touch target", () => {
+  it("returns to the tab's first page when the lit tab is tapped", async () => {
     renderShell();
-    expect(screen.getByRole("button", { name: /open menu/i })).toHaveClass("tap-target");
+    await userEvent.click(screen.getByRole("link", { name: "Open a person" }));
+    await userEvent.click(within(bar()).getByRole("link", { name: "Directory" }));
+
+    expect(await screen.findByText("Directory page")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
+    expect(document.documentElement.dataset.nav).toBe("back");
+  });
+
+  it.each(["/groups/g1", "/groups/g1/threads/p1"])("gives its room up to a chat: %s", (at) => {
+    renderShell("USER", [], at);
+    expect(bar()).toHaveAttribute("data-hidden", "true");
+    expect(bar()).toHaveAttribute("inert");
+    expect(document.documentElement.dataset.tabBar).toBeUndefined();
+  });
+
+  it.each(["/groups", "/groups/g1/files"])("stays on a page that is not one: %s", (at) => {
+    renderShell("USER", [], at);
+    expect(bar()).toHaveAttribute("data-hidden", "false");
+    expect(document.documentElement.dataset.tabBar).toBe("shown");
+  });
+
+  it("steps aside while a software keyboard is up", () => {
+    const viewport = Object.assign(new EventTarget(), { height: 800, scale: 1 });
+    vi.stubGlobal("visualViewport", viewport);
+    vi.spyOn(document.documentElement, "clientHeight", "get").mockReturnValue(800);
+    try {
+      renderShell();
+      expect(bar()).toHaveAttribute("data-hidden", "false");
+      viewport.height = 460;
+      act(() => void viewport.dispatchEvent(new Event("resize")));
+      expect(bar()).toHaveAttribute("data-hidden", "true");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("opens and closes the menu from its button", async () => {
+    renderShell();
+    expect(menu()).toHaveAttribute("data-open", "false");
+    expect(menu()).toHaveAttribute("inert");
+
+    await openMenu();
+    const toggle = screen.getByRole("button", { name: /close menu/i });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(menu()).toHaveAttribute("data-open", "true");
+    expect(menu()).not.toHaveAttribute("inert");
+
+    // If the document listener took this for an outside tap it would close the
+    // menu and the button's own handler would reopen it.
+    await userEvent.click(toggle);
+    expect(menu()).toHaveAttribute("data-open", "false");
   });
 
   /*
-   * The icon is three bars that fold into a cross rather than two swapped
-   * icons, so what is worth asserting is that the same three elements persist
-   * across the toggle and that only their transforms change -- swap one for the
-   * other and there is nothing left to animate.
+   * Three bars that fold into a cross rather than two swapped icons, so what is
+   * worth asserting is that the same elements persist across the toggle: swap
+   * one for the other and there is nothing left to animate.
    */
   it("folds the same three bars into a cross instead of swapping icons", async () => {
     renderShell();
-    const toggle = screen.getByRole("button", { name: /open menu/i });
-    const bars = () => Array.from(toggle.querySelectorAll("span > span"));
+    const bars = () => Array.from(bar().querySelectorAll("button .bg-current"));
+    const before = bars();
+    expect(before).toHaveLength(3);
 
-    expect(bars()).toHaveLength(3);
-    const [top, middle, bottom] = bars();
-    expect(top!.className).toContain("transition-transform");
-    expect(top!.className).not.toContain("rotate-45");
-    expect(middle!.className).toContain("opacity-100");
+    await openMenu();
 
-    await userEvent.click(toggle);
-
-    // The very same nodes, re-styled -- not replaced.
-    const [openTop, openMiddle, openBottom] = bars();
-    expect(openTop).toBe(top);
-    expect(openBottom).toBe(bottom);
-    expect(openTop!.className).toContain("rotate-45");
-    expect(openBottom!.className).toContain("-rotate-45");
-    expect(openMiddle!.className).toContain("opacity-0");
+    expect(bars()).toEqual(before);
+    expect(before[0]!.className).toContain("rotate-45");
+    expect(before[1]!.className).toContain("opacity-0");
+    expect(before[2]!.className).toContain("-rotate-45");
   });
 
-  it("closes the drawer when the page behind it is tapped", async () => {
+  it("closes the menu when the page behind it is tapped", async () => {
     renderShell();
-    await userEvent.click(screen.getByRole("button", { name: /open menu/i }));
-    expect(screen.getByTestId("main-nav")).toHaveAttribute("data-variant", "drawer-open");
-
+    await openMenu();
     await userEvent.click(screen.getByText("Directory page"));
-    expect(screen.getByTestId("main-nav")).toHaveAttribute("data-variant", "drawer-closed");
+    expect(menu()).toHaveAttribute("data-open", "false");
   });
 
-  it("stays open when the drawer itself is tapped", async () => {
+  it("closes the menu on Escape and hands focus back", async () => {
+    renderShell();
+    await openMenu();
+    await userEvent.keyboard("{Escape}");
+    expect(menu()).toHaveAttribute("data-open", "false");
+    expect(screen.getByRole("button", { name: /open menu/i })).toHaveFocus();
+  });
+
+  it("closes the menu on going somewhere from it", async () => {
+    renderShell();
+    await openMenu();
+    await userEvent.click(within(menu()).getByRole("link", { name: "Families" }));
+    expect(await screen.findByText("Families page")).toBeInTheDocument();
+    expect(menu()).toHaveAttribute("data-open", "false");
+  });
+
+  it("stays open while a church is picked in it", async () => {
     renderShell("SUPER_ADMIN", [
       { id: "org-1", name: "All Saints" },
       { id: "org-2", name: "St. George" },
     ]);
-    await userEvent.click(screen.getByRole("button", { name: /open menu/i }));
-
-    // The organization switcher lives inside the drawer; using it must not
-    // dismiss the thing it is inside.
-    await userEvent.click(within(screen.getByTestId("main-nav")).getByLabelText(/viewing/i));
-    expect(screen.getByTestId("main-nav")).toHaveAttribute("data-variant", "drawer-open");
+    await openMenu();
+    // The list is portalled to the body, so by the DOM alone it is outside.
+    await chooseOption(within(menu()).getByLabelText(/viewing/i), "org-2");
+    expect(switchOrganization).toHaveBeenCalledWith("org-2");
+    expect(menu()).toHaveAttribute("data-open", "true");
   });
 
-  it("still closes from the hamburger, which the outside handler ignores", async () => {
-    renderShell();
-    const toggle = screen.getByRole("button", { name: /open menu/i });
-    await userEvent.click(toggle);
-
-    // If the document listener treated this as an outside tap it would close
-    // the drawer and the button's own handler would reopen it.
-    await userEvent.click(screen.getByRole("button", { name: /close menu/i }));
-    expect(screen.getByTestId("main-nav")).toHaveAttribute("data-variant", "drawer-closed");
-  });
-
-  it("listens only while the drawer is open", async () => {
+  it("listens only while the menu is open", async () => {
     const addSpy = vi.spyOn(document, "addEventListener");
     const removeSpy = vi.spyOn(document, "removeEventListener");
     renderShell();
@@ -358,13 +415,15 @@ describe("AppShell responsive behaviour", () => {
       addSpy.mock.calls.filter(([type]) => type === "pointerdown").length;
     expect(pointerListeners()).toBe(0);
 
-    await userEvent.click(screen.getByRole("button", { name: /open menu/i }));
+    await openMenu();
     expect(pointerListeners()).toBe(1);
 
     await userEvent.click(screen.getByRole("button", { name: /close menu/i }));
     expect(removeSpy.mock.calls.some(([type]) => type === "pointerdown")).toBe(true);
   });
+});
 
+describe("AppShell layout", () => {
   it("caps the content width so it does not stretch on a wide monitor", () => {
     renderShell();
     expect(document.querySelector("main")?.className).toContain("max-w-6xl");
@@ -433,6 +492,16 @@ describe("the back chevron", () => {
      * arriving on a deep link from outside.
      */
     renderShell();
+    expect(chevron()).not.toBeInTheDocument();
+  });
+
+  it("leads out of a chat that was opened directly, as from a notification", async () => {
+    // The bottom bar is hidden there, so without this it would be a dead end.
+    renderShell("USER", [], "/groups/g1/threads/p1");
+    await userEvent.click(chevron()!);
+    expect(await screen.findByText("Chat page")).toBeInTheDocument();
+    await userEvent.click(chevron()!);
+    expect(await screen.findByText("Groups page")).toBeInTheDocument();
     expect(chevron()).not.toBeInTheDocument();
   });
 
@@ -526,7 +595,7 @@ describe("the back chevron", () => {
   it("starts over when the header title is clicked", async () => {
     /*
      * The title is not one more step deeper. Clicking it goes home *and*
-     * discards the stack, so the directory becomes the start of the session
+     * discards the stack, so Groups becomes the start of the session
      * again -- which means the chevron has to go with it, and the page has to
      * slide away to the right rather than in from it.
      */
@@ -537,21 +606,7 @@ describe("the back chevron", () => {
 
     await userEvent.click(screen.getAllByRole("link", { name: "All Saints" })[0] as HTMLElement);
 
-    expect(await screen.findByText("Directory page")).toBeInTheDocument();
-    expect(chevron()).not.toBeInTheDocument();
-    expect(document.documentElement.dataset.nav).toBe("back");
-  });
-
-  it("starts over when the phone's home icon is tapped", async () => {
-    // The same clean slate as the title, which the phone header hides.
-    renderShell();
-    await userEvent.click(screen.getByRole("link", { name: "Open a person" }));
-    await screen.findByText("Person page");
-    expect(chevron()).toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole("link", { name: "Home" }));
-
-    expect(await screen.findByText("Directory page")).toBeInTheDocument();
+    expect(await screen.findByText("Groups page")).toBeInTheDocument();
     expect(chevron()).not.toBeInTheDocument();
     expect(document.documentElement.dataset.nav).toBe("back");
   });
@@ -564,7 +619,7 @@ describe("the back chevron", () => {
     await screen.findByText("Person page");
 
     const title = screen.getAllByRole("link", { name: "All Saints" })[0] as HTMLElement;
-    expect(title).toHaveAttribute("href", "/");
+    expect(title).toHaveAttribute("href", "/groups");
 
     /*
      * A cmd-click is the browser's business -- open in a new tab -- so neither

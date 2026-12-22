@@ -37,18 +37,29 @@ function isTouchScreen(): boolean {
 }
 
 /**
- * The home-indicator strip at the bottom of a notched iPhone, in pixels. Read by
- * letting CSS resolve `env()` on a probe, since JavaScript has no direct access.
- * Zero anywhere there is no inset, and in jsdom, which does not parse `env()`.
+ * A CSS length in pixels. Read by letting CSS resolve it on a probe, since
+ * JavaScript has no direct access to `env()`. Zero in jsdom, which does not
+ * parse it.
  */
-function safeAreaBottom(): number {
+function resolveLength(length: string): number {
   const probe = document.createElement("div");
-  probe.style.cssText =
-    "position:fixed;visibility:hidden;pointer-events:none;padding-bottom:env(safe-area-inset-bottom)";
+  probe.style.cssText = `position:fixed;visibility:hidden;pointer-events:none;padding-bottom:${length}`;
   document.body.appendChild(probe);
   const inset = parseFloat(getComputedStyle(probe).paddingBottom);
   probe.remove();
   return Number.isFinite(inset) ? inset : 0;
+}
+
+/** The home-indicator strip at the bottom of a notched iPhone; zero without one. */
+const safeAreaBottom = () => resolveLength("env(safe-area-inset-bottom)");
+
+/**
+ * How much of the bottom of the window the phone's glass bar takes, home
+ * indicator included. Zero from `md` up and wherever the bar is hidden.
+ */
+export function tabBarClearance(): number {
+  if (document.documentElement.dataset.tabBar !== "shown") return 0;
+  return resolveLength("var(--app-tab-bar-clearance)");
 }
 
 export function useFillViewport(
@@ -102,7 +113,7 @@ export function useFillViewport(
      */
     const top = element.getBoundingClientRect().top + window.scrollY;
 
-    const bottomGap = gap + (clearHomeIndicator ? safeAreaBottom() : 0);
+    const bottomGap = gap + (tabBarClearance() || (clearHomeIndicator ? safeAreaBottom() : 0));
     setHeight(Math.max(Math.round(viewport - top - bottomGap), min));
   }, [ref, gap, min, holdWhileTyping, clearHomeIndicator]);
 

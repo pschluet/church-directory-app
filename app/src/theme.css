@@ -63,6 +63,17 @@
      * than sticky in the wrong place.
      */
     --app-header-height: 0px;
+
+    /* What the phone's bottom bar covers, gap and home indicator included. Set
+       below while the bar is on screen (`data-tab-bar`, from TabBar). */
+    --app-tab-bar-clearance: 0px;
+    --app-tab-bar-inset: max(0.75rem, calc(env(safe-area-inset-bottom) - 0.5rem));
+  }
+
+  @media (width < 48rem) {
+    :root[data-tab-bar="shown"] {
+      --app-tab-bar-clearance: calc(4rem + var(--app-tab-bar-inset) + 0.5rem);
+    }
   }
 
   html {
@@ -86,6 +97,9 @@
 
   body {
     @apply bg-surface font-sans text-ink antialiased;
+    /* `viewport-fit=cover` runs the page under a notch in landscape. */
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
   }
 
   /*
@@ -133,8 +147,34 @@
    * of those on every page -- and two elements sharing a `view-transition-name`
    * in a single transition is an error that abandons the whole animation.
    */
-  [data-app-header] {
-    view-transition-name: app-header;
+  @media (width >= 48rem) {
+    [data-app-header] {
+      view-transition-name: app-header;
+    }
+  }
+
+  /*
+   * On a phone the header is only the two glass buttons, so each is lifted out
+   * on its own, along with the bottom bar and its menu.
+   *
+   * Named only while a transition is running. A `view-transition-name` cuts
+   * everything inside the element off from the page behind it, so worn all the
+   * time it would leave the glass with nothing to blur. During the transition
+   * the blur is put back on the groups -- see "Glass" below.
+   */
+  @media (width < 48rem) {
+    :root:active-view-transition [data-app-back] {
+      view-transition-name: app-back;
+    }
+    :root:active-view-transition [data-app-bell] {
+      view-transition-name: app-bell;
+    }
+    :root:active-view-transition .tab-bar {
+      view-transition-name: app-tab-bar;
+    }
+    :root:active-view-transition .glass-menu {
+      view-transition-name: app-menu;
+    }
   }
 
   /*
@@ -496,6 +536,229 @@
     transition: none;
   }
   .section-label {
+    animation: none;
+  }
+}
+
+/*
+ * Glass: the phone's bottom bar, its menu, and the chevron and bell that float
+ * over the top of the page (components/TabBar.tsx, BackButton, NotificationBell).
+ *
+ * Frosted rather than refracting. Apple's own bends what is behind its edges,
+ * which on the web takes an SVG filter in `backdrop-filter` that Safari does not
+ * support -- so the edge is suggested with highlights instead: a bright line
+ * along the top, a fainter one below, and a soft shadow underneath.
+ */
+:root {
+  --glass-blur: blur(18px) saturate(1.8);
+  --glass-alpha: 0.6;
+  --glass-spring: cubic-bezier(0.3, 1.35, 0.5, 1);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --glass-alpha: 0.97;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass-blur: none;
+    --glass-alpha: 0.97;
+  }
+}
+
+@layer components {
+  /* Blurs a box larger than itself and clips it: see GlassPane. */
+  .glass-pane {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    overflow: clip;
+    border-radius: inherit;
+    pointer-events: none;
+    box-shadow:
+      0 0 0 0.5px rgb(51 51 51 / 0.14),
+      0 8px 28px rgb(51 51 51 / 0.18);
+  }
+  .glass-pane::before {
+    content: "";
+    position: absolute;
+    inset: -3rem;
+    background: rgb(255 255 255 / var(--glass-alpha));
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+  }
+  .glass-pane::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    border: 1px solid rgb(255 255 255 / 0.65);
+    background: linear-gradient(rgb(255 255 255 / 0.3), transparent 60%);
+    box-shadow:
+      inset 0 1px 1px rgb(255 255 255 / 0.95),
+      inset 0 -1px 1px rgb(255 255 255 / 0.45);
+  }
+
+  .tab-bar {
+    left: calc(1rem + env(safe-area-inset-left));
+    right: calc(1rem + env(safe-area-inset-right));
+    bottom: var(--app-tab-bar-inset);
+    max-width: 26rem;
+    margin-inline: auto;
+    transition:
+      translate 420ms cubic-bezier(0.32, 0.72, 0, 1),
+      visibility 0s;
+  }
+  .tab-bar[data-hidden="true"] {
+    translate: 0 calc(100% + var(--app-tab-bar-inset) + 1rem);
+    visibility: hidden;
+    transition:
+      translate 320ms cubic-bezier(0.32, 0.72, 0, 1),
+      visibility 0s 320ms;
+  }
+
+  /* The highlight slides with a little overshoot, and its body stretches as it
+     goes and settles, like a drop being pulled along. */
+  .tab-lens {
+    transition: translate 420ms var(--glass-spring);
+  }
+  .tab-lens-body {
+    background: linear-gradient(rgb(255 255 255 / 0.95), rgb(255 255 255 / 0.6));
+    box-shadow:
+      inset 0 1px 1px #fff,
+      0 0 0 0.5px rgb(51 51 51 / 0.1),
+      0 2px 8px rgb(51 51 51 / 0.14);
+    animation: lens-stretch 420ms ease-out;
+  }
+  .tab-icon-pop {
+    animation: tab-icon-pop 420ms var(--glass-spring);
+  }
+
+  /* Grows out of the bar from above the button that opens it. */
+  .glass-menu {
+    right: max(1rem + env(safe-area-inset-right), 50vw - 13rem);
+    bottom: calc(var(--app-tab-bar-clearance) + 0.125rem);
+    width: min(18rem, calc(100vw - 2rem));
+    max-height: calc(100dvh - var(--app-tab-bar-clearance) - 1.5rem);
+    transform-origin: calc(100% - 2.5rem) 100%;
+    scale: 0.35;
+    translate: 0 1.5rem;
+    visibility: hidden;
+    transition:
+      scale 200ms ease-in,
+      translate 200ms ease-in,
+      visibility 0s 200ms;
+  }
+  /*
+   * More to read than the bar has, so a little less see-through. The fade is on
+   * the pane's own layers and not the menu: `opacity` on an ancestor cuts a
+   * `backdrop-filter` off from the page, and the glass would go clear for it.
+   */
+  .glass-menu .glass-pane::before {
+    background: rgb(255 255 255 / max(0.74, var(--glass-alpha)));
+  }
+  .glass-menu .glass-pane::before,
+  .glass-menu .glass-pane::after {
+    opacity: 0;
+    transition: opacity 180ms ease-in;
+  }
+  .glass-menu[data-open="true"] .glass-pane::before,
+  .glass-menu[data-open="true"] .glass-pane::after {
+    opacity: 1;
+    transition: opacity 140ms ease-out;
+  }
+  .glass-menu[data-open="true"] {
+    scale: 1;
+    translate: 0 0;
+    visibility: visible;
+    transition:
+      scale 380ms cubic-bezier(0.3, 1.2, 0.5, 1),
+      translate 380ms cubic-bezier(0.3, 1.2, 0.5, 1),
+      visibility 0s;
+  }
+  .glass-menu-item {
+    opacity: 0;
+    translate: 0 10px;
+    transition:
+      opacity 120ms ease-in,
+      translate 120ms ease-in;
+  }
+  .glass-menu[data-open="true"] .glass-menu-item {
+    opacity: 1;
+    translate: 0 0;
+    transition:
+      opacity 200ms ease-out,
+      translate 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    transition-delay: calc(50ms + var(--i, 0) * 25ms);
+  }
+}
+
+@keyframes lens-stretch {
+  40% {
+    scale: 1.22 0.9;
+  }
+}
+@keyframes tab-icon-pop {
+  from {
+    scale: 0.8;
+  }
+}
+@keyframes glass-in {
+  from {
+    scale: 0.4;
+  }
+}
+@media (width < 48rem) {
+  .glass-in {
+    animation: glass-in 260ms ease-out;
+  }
+}
+
+/*
+ * The glass during a page transition. A snapshot is a picture of the element
+ * alone, without the page blurred behind it, so the blur is put back on the
+ * group that holds the picture -- otherwise the glass goes clear for the length
+ * of every slide.
+ *
+ * The bar's old picture is dropped and its new one, which is live, shown
+ * outright: that is what lets the highlight be seen travelling to its new tab
+ * rather than fading from one to the other.
+ */
+::view-transition-group(app-tab-bar),
+::view-transition-group(app-back),
+::view-transition-group(app-bell) {
+  border-radius: 9999px;
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+::view-transition-group(app-tab-bar),
+::view-transition-group(app-menu) {
+  animation: none;
+}
+::view-transition-old(app-tab-bar),
+::view-transition-old(app-menu) {
+  display: none;
+}
+::view-transition-new(app-tab-bar),
+::view-transition-new(app-menu) {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-bar,
+  .tab-bar[data-hidden="true"],
+  .tab-lens,
+  .glass-menu,
+  .glass-menu[data-open="true"],
+  .glass-menu .glass-pane::before,
+  .glass-menu .glass-pane::after,
+  .glass-menu-item,
+  .glass-menu[data-open="true"] .glass-menu-item {
+    transition: none;
+  }
+  .tab-lens-body,
+  .tab-icon-pop,
+  .glass-in {
     animation: none;
   }
 }

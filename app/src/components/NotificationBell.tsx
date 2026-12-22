@@ -10,6 +10,7 @@ import {
 import { api } from "../lib/api";
 import { qk } from "../lib/queryKeys";
 import { formatPostedAt } from "../lib/format";
+import { GlassPane } from "./GlassPane";
 import { useNow } from "./ui";
 
 /**
@@ -54,7 +55,12 @@ export function inboxQueryOptions() {
  * Opening it reads nothing: a notification is read once it is clicked, and
  * "Mark all read" in the panel's header clears the rest in one go.
  */
-export function NotificationBell({ className = "" }: { className?: string }) {
+export function NotificationBell({
+  floating = false,
+}: {
+  /** The phone's copy: a round pane of glass over the page, not part of a row. */
+  floating?: boolean;
+}) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -66,8 +72,8 @@ export function NotificationBell({ className = "" }: { className?: string }) {
    * How far right of its `right-0` placement the panel has to sit, in px.
    *
    * Right-aligning to the bell is only enough when the bell is the rightmost
-   * thing in the header, and it is not -- the settings gear and the hamburger
-   * are outside it. That leaves the panel needing a 388px viewport to clear the
+   * thing in the header, and on a desktop it is not -- the settings gear and
+   * the account are outside it, as the hamburger once was on a phone. That leaves the panel needing a 388px viewport to clear the
    * left edge, so a 360px phone (a 1080px screen at DPR 3, which is most of
    * them) chops 28px off it, with no horizontal scroll to reach the rest.
    *
@@ -223,7 +229,7 @@ export function NotificationBell({ className = "" }: { className?: string }) {
   }
 
   return (
-    <div ref={containerRef} className={`relative ${className}`}>
+    <div ref={containerRef} className="relative">
       <button
         ref={buttonRef}
         type="button"
@@ -234,8 +240,12 @@ export function NotificationBell({ className = "" }: { className?: string }) {
         aria-expanded={open}
         aria-controls={panelId}
         onClick={toggle}
-        className="tap-target relative inline-flex items-center justify-center rounded-md text-ink transition hover:bg-surface-muted hover:text-primary"
+        data-app-bell={floating ? "" : undefined}
+        className={`tap-target relative inline-flex items-center justify-center text-ink transition hover:text-primary ${
+          floating ? "isolate rounded-full" : "rounded-md hover:bg-surface-muted"
+        }`}
       >
+        {floating && <GlassPane />}
         {/* Inline SVG, as everywhere else here -- the app ships no icon package. */}
         <svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5 fill-current">
           <path d="M10 2a5 5 0 0 0-5 5v3.28l-1.3 2.44A.75.75 0 0 0 4.36 14h11.28a.75.75 0 0 0 .66-1.28L15 10.28V7a5 5 0 0 0-5-5Z" />

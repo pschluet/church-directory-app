@@ -26,8 +26,12 @@ import { useLocation, useNavigate, useNavigationType } from "react-router";
 interface NavStack {
   canGoBack: boolean;
   goBack: () => void;
-  /** Home, discarding the stack -- the header title. */
-  resetToHome: () => void;
+  /**
+   * A page that starts the session over, discarding the stack: the header title
+   * and the bottom bar's tabs. `back` slides out to it; `tab` cross-fades,
+   * since one tab is beside another rather than above it.
+   */
+  resetTo: (path: string, direction: "back" | "tab") => void;
 }
 
 interface Entry {
@@ -79,9 +83,9 @@ export function NavStackProvider({ children }: { children: ReactNode }) {
   // so `goBack` does not have to be rebuilt every time the depth changes.
   const depthRef = useRef(depth);
   const entries = useRef<Entry[] | null>(null);
-  // Set by resetToHome and read by the effect below, which cannot otherwise
+  // Set by resetTo and read by the effect below, which cannot otherwise
   // tell that navigation apart from any other replace.
-  const resetting = useRef(false);
+  const resetting = useRef<"back" | "tab" | null>(null);
 
   /*
    * Recording the entry we loaded on during render, not in an effect, so the
@@ -105,7 +109,8 @@ export function NavStackProvider({ children }: { children: ReactNode }) {
      * ladder, different contents" and animate as nothing at all.
      */
     if (resetting.current) {
-      resetting.current = false;
+      const direction = resetting.current;
+      resetting.current = null;
       seen.length = 0;
       seen[0] = { key: location.key, pathname: location.pathname };
       /*
@@ -119,7 +124,7 @@ export function NavStackProvider({ children }: { children: ReactNode }) {
        * which is the honest answer rather than a chevron pointing at nothing.
        */
       window.history.replaceState({ ...window.history.state, idx: 0 }, "");
-      document.documentElement.dataset.nav = "back";
+      document.documentElement.dataset.nav = direction;
       depthRef.current = 0;
       setDepth(0);
       return;
@@ -206,26 +211,26 @@ export function NavStackProvider({ children }: { children: ReactNode }) {
   }, [location.pathname, navigate]);
 
   /*
-   * The header title: go home, and start counting again from there.
+   * The header title and the bottom bar's tabs: go there, and start counting
+   * again from there.
    *
-   * A replace to `/` rather than popping back to the first entry, because those
-   * are two different destinations. The title means the directory; the entry a
-   * session began on is only *usually* the directory, since a push notification
-   * or a shared link can open the app anywhere. Replacing also animates
-   * unconditionally, where a pop animates only if the router happens to have
-   * recorded that pair of paths on the way in.
-   *
-   * Slides away to the right, like the chevron: this goes back out of wherever
-   * you are, it does not go deeper.
+   * A replace rather than popping back to the first entry, because those are two
+   * different destinations: the entry a session began on is only *usually* the
+   * page asked for, since a push notification or a shared link can open the app
+   * anywhere. Replacing also animates unconditionally, where a pop animates only
+   * if the router happens to have recorded that pair of paths on the way in.
    */
-  const resetToHome = useCallback(() => {
-    // Already at the start, with nothing to discard and nowhere to go.
-    if (location.pathname === "/" && location.search === "" && depthRef.current === 0) return;
+  const resetTo = useCallback(
+    (path: string, direction: "back" | "tab") => {
+      // Already at the start, with nothing to discard and nowhere to go.
+      if (location.pathname === path && location.search === "" && depthRef.current === 0) return;
 
-    resetting.current = true;
-    document.documentElement.dataset.nav = "back";
-    void navigate("/", { replace: true, viewTransition: true });
-  }, [location.pathname, location.search, navigate]);
+      resetting.current = direction;
+      document.documentElement.dataset.nav = direction;
+      void navigate(path, { replace: true, viewTransition: true });
+    },
+    [location.pathname, location.search, navigate]
+  );
 
   /*
    * Not simply `depth > 0`. A pushed filter is a history entry, but it is not
@@ -240,7 +245,7 @@ export function NavStackProvider({ children }: { children: ReactNode }) {
   const landing = seen[backTarget(seen, depth, location.pathname)]?.pathname ?? null;
   const canGoBack = depth > 0 && landing !== location.pathname;
 
-  const value = { canGoBack, goBack, resetToHome };
+  const value = { canGoBack, goBack, resetTo };
   return <NavStackContext.Provider value={value}>{children}</NavStackContext.Provider>;
 }
 

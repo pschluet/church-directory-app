@@ -21,14 +21,14 @@ vi.mock("../src/context/MeContext", () => ({
 
 function RequireMapView({ children }: { children: React.ReactNode }) {
   const { mapViewEnabled } = me() as { mapViewEnabled: boolean };
-  if (!mapViewEnabled) return <Navigate to="/" replace />;
+  if (!mapViewEnabled) return <Navigate to="/directory" replace />;
   return children;
 }
 
 function App() {
   return (
     <Routes>
-      <Route path="/" element={<p>Directory</p>} />
+      <Route path="/directory" element={<p>Directory</p>} />
       <Route
         path="/map"
         element={

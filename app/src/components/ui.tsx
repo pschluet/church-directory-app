@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
+import { tabBarClearance } from "./useFillViewport";
 
 /**
  * The small shared pieces. Kept in one file because each is a handful of lines
@@ -64,7 +65,9 @@ export function Toaster() {
       role="status"
       aria-live="polite"
       className="pointer-events-none fixed inset-x-0 z-50 flex justify-center px-4"
-      style={{ bottom: "calc(env(safe-area-inset-bottom) + 6rem)" }}
+      style={{
+        bottom: "calc(max(env(safe-area-inset-bottom), var(--app-tab-bar-clearance)) + 6rem)",
+      }}
     >
       {toast && (
         <p
@@ -637,7 +640,9 @@ export function MenuButton({
     // The part that can be seen, in the same coordinates as the button's box.
     const viewport = window.visualViewport;
     const viewportTop = originTop + (viewport?.offsetTop ?? 0);
-    const visibleBottom = viewportTop + (viewport?.height ?? window.innerHeight);
+    // Less the phone's bottom bar, which floats over the page and would cover a menu.
+    const visibleBottom =
+      viewportTop + (viewport?.height ?? window.innerHeight) - tabBarClearance();
     /*
      * The sticky app header covers the top of that, and sits over a menu (z-40
      * against z-30). On a short phone -- an iPhone SE -- the person page's menu
@@ -1483,7 +1488,7 @@ export function Modal({
     >
       {/* Full-height sheet on a phone, centred dialog from md up. */}
       <div
-        className={`max-h-[92vh] w-full overflow-y-auto rounded-t-xl bg-surface p-5 shadow-xl md:rounded-xl md:p-6 ${
+        className={`max-h-[92vh] w-full overflow-y-auto rounded-t-xl bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl md:rounded-xl md:p-6 ${
           wide ? "md:max-w-4xl" : "md:max-w-2xl"
         }`}
         style={visible ? { maxHeight: Math.round(visible.height * 0.92) } : undefined}
