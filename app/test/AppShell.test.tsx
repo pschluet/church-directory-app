@@ -425,6 +425,14 @@ describe("the bottom bar", () => {
     expect(menu().querySelector(".glass-pane")).not.toBeNull();
   });
 
+  it("shows Settings as a gear, the same cog as the group card's Settings & Details", async () => {
+    renderShell();
+    const icon = within(menu()).getByRole("link", { name: "Settings" }).querySelector("svg")!;
+    // A cog is one hub circle inside a toothed outline; the sliders it replaced had two circles.
+    expect(icon.querySelectorAll("circle")).toHaveLength(1);
+    expect(icon.querySelector("path")?.getAttribute("d")).toMatch(/^M9\.84 4\.92/);
+  });
+
   it("scrolls without drawing a scrollbar, which Android would show as a stray line", async () => {
     renderShell();
     await openMenu();

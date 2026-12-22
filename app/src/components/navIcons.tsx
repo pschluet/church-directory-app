@@ -127,16 +127,6 @@ export function MyDetailsIcon({ className }: IconProps) {
   );
 }
 
-export function SettingsIcon({ className }: IconProps) {
-  return (
-    <Glyph className={className}>
-      <path d="M3.5 7h9M18.5 7h2M3.5 17h2M11.5 17h9" />
-      <circle cx="15.5" cy="7" r="2.75" />
-      <circle cx="8.5" cy="17" r="2.75" />
-    </Glyph>
-  );
-}
-
 export function AccountsIcon({ className }: IconProps) {
   return (
     <Glyph className={className}>

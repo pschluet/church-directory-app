@@ -11,8 +11,8 @@ import {
   ChurchIcon,
   DatesIcon,
   FamiliesIcon,
+  GearIcon,
   MyDetailsIcon,
-  SettingsIcon,
 } from "./navIcons";
 import { HeaderSlotProvider } from "./HeaderSlot";
 import { NotificationBell } from "./NotificationBell";
@@ -58,7 +58,7 @@ const MENU_ITEMS: (NavItem & MenuEntry)[] = [
   { to: "/dates", label: "Special Dates", Icon: DatesIcon },
   { to: "/families", label: "Families", Icon: FamiliesIcon },
   { to: "/me", label: "My Details", Icon: MyDetailsIcon },
-  { to: "/settings", label: "Settings", Icon: SettingsIcon },
+  { to: "/settings", label: "Settings", Icon: GearIcon },
   { to: "/admin/users", label: "People & Accounts", Icon: AccountsIcon, adminOnly: true },
   { to: "/audit-log", label: "Audit Log", Icon: AuditIcon, adminOnly: true },
   { to: "/admin/church", label: "Church Settings", Icon: ChurchIcon, adminOnly: true },
