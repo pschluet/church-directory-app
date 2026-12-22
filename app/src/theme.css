@@ -148,9 +148,14 @@
    * in a single transition is an error that abandons the whole animation.
    */
   @media (width >= 48rem) {
-    [data-app-header] {
+    :root:active-view-transition [data-app-header] {
       view-transition-name: app-header;
     }
+  }
+
+  /* The notifications panel, which hangs off the header at every width. */
+  :root:active-view-transition [data-app-notices] {
+    view-transition-name: app-notices;
   }
 
   /*
@@ -634,65 +639,151 @@
     animation: tab-icon-pop 420ms var(--glass-spring);
   }
 
-  /* Grows out of the bar from above the button that opens it. */
   .glass-menu {
     right: max(1rem + env(safe-area-inset-right), 50vw - 13rem);
     bottom: calc(var(--app-tab-bar-clearance) + 0.125rem);
     width: min(18rem, calc(100vw - 2rem));
     max-height: calc(100dvh - var(--app-tab-bar-clearance) - 1.5rem);
-    transform-origin: calc(100% - 2.5rem) 100%;
-    scale: 0.35;
-    translate: 0 1.5rem;
+    /* The middle of the Menu tab. */
+    transform-origin: calc(100% - 2.75rem) calc(100% + 2.25rem);
+  }
+  .glass-notices {
+    /* The middle of the bell. */
+    transform-origin: calc(100% - 1.375rem - var(--bell-shift, 0px)) -1.875rem;
+  }
+
+  /*
+   * A panel of glass that comes out of the button that opens it: the menu and
+   * the notifications. It starts as a drop the size of the button, swells past
+   * its full size and settles with a wobble, while a band of light crosses it
+   * and what is written on it comes into focus line by line.
+   *
+   * `scale` does the growing and `transform` the wobble. They are separate
+   * properties, so the two compose, and closing halfway through opening turns
+   * round from where it had got to.
+   */
+  .glass-pop {
+    border-radius: 6rem;
+    scale: 0.12;
     visibility: hidden;
     transition:
-      scale 200ms ease-in,
-      translate 200ms ease-in,
-      visibility 0s 200ms;
+      scale 220ms cubic-bezier(0.5, 0, 0.8, 0.4),
+      border-radius 220ms ease-in,
+      visibility 0s 220ms;
+  }
+  .glass-pop[data-open="true"] {
+    border-radius: 1.75rem;
+    scale: 1;
+    visibility: visible;
+    transition:
+      scale 460ms cubic-bezier(0.25, 1.3, 0.4, 1),
+      border-radius 460ms cubic-bezier(0.3, 0.9, 0.4, 1),
+      visibility 0s;
+    animation: glass-wobble 720ms ease-out;
   }
   /*
    * More to read than the bar has, so a little less see-through. The fade is on
-   * the pane's own layers and not the menu: `opacity` on an ancestor cuts a
+   * the pane's own layers and not the panel: `opacity` on an ancestor cuts a
    * `backdrop-filter` off from the page, and the glass would go clear for it.
    */
-  .glass-menu .glass-pane::before {
-    background: rgb(255 255 255 / max(0.74, var(--glass-alpha)));
+  .glass-pop .glass-pane::before {
+    background: rgb(255 255 255 / max(0.7, var(--glass-alpha)));
   }
-  .glass-menu .glass-pane::before,
-  .glass-menu .glass-pane::after {
+  .glass-pop .glass-pane::before,
+  .glass-pop .glass-pane::after {
     opacity: 0;
-    transition: opacity 180ms ease-in;
+    transition: opacity 120ms ease-in 100ms;
   }
-  .glass-menu[data-open="true"] .glass-pane::before,
-  .glass-menu[data-open="true"] .glass-pane::after {
+  .glass-pop[data-open="true"] .glass-pane::before,
+  .glass-pop[data-open="true"] .glass-pane::after {
     opacity: 1;
-    transition: opacity 140ms ease-out;
+    transition: opacity 120ms ease-out;
   }
-  .glass-menu[data-open="true"] {
-    scale: 1;
-    translate: 0 0;
-    visibility: visible;
-    transition:
-      scale 380ms cubic-bezier(0.3, 1.2, 0.5, 1),
-      translate 380ms cubic-bezier(0.3, 1.2, 0.5, 1),
-      visibility 0s;
-  }
-  .glass-menu-item {
+  .glass-pop-item {
     opacity: 0;
-    translate: 0 10px;
+    filter: blur(8px);
+    translate: 0 12px;
     transition:
-      opacity 120ms ease-in,
-      translate 120ms ease-in;
+      opacity 110ms ease-in,
+      filter 110ms ease-in,
+      translate 110ms ease-in;
   }
-  .glass-menu[data-open="true"] .glass-menu-item {
+  .glass-pop[data-open="true"] .glass-pop-item {
     opacity: 1;
+    filter: none;
     translate: 0 0;
     transition:
-      opacity 200ms ease-out,
-      translate 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
-    transition-delay: calc(50ms + var(--i, 0) * 25ms);
+      opacity 260ms ease-out,
+      filter 320ms ease-out,
+      translate 420ms cubic-bezier(0.2, 0.9, 0.2, 1);
+    transition-delay: calc(110ms + var(--i, 0) * 35ms);
+  }
+  /* The notifications are only rendered while open, so say what they open from. */
+  @starting-style {
+    .glass-pop[data-open="true"] {
+      border-radius: 6rem;
+      scale: 0.12;
+    }
+    .glass-pop[data-open="true"] .glass-pane::before,
+    .glass-pop[data-open="true"] .glass-pane::after {
+      opacity: 0;
+    }
+    .glass-pop[data-open="true"] .glass-pop-item {
+      opacity: 0;
+      filter: blur(8px);
+      translate: 0 12px;
+    }
+  }
+
+  /* White alone would not show on glass over a white page, so the band has a
+     little colour at its edges, as light through a bevel does. */
+  .glass-sheen {
+    position: absolute;
+    inset: -20% -60%;
+    opacity: 0;
+    background: linear-gradient(
+      115deg,
+      transparent 36%,
+      rgb(120 190 255 / 0.3) 42%,
+      rgb(255 255 255 / 0.95) 48%,
+      rgb(255 255 255 / 0.95) 52%,
+      rgb(255 190 120 / 0.35) 58%,
+      transparent 64%
+    );
+  }
+  .glass-pop[data-open="true"] .glass-sheen {
+    animation: glass-sheen 820ms cubic-bezier(0.3, 0.1, 0.3, 1) 90ms;
   }
 }
 
+@keyframes glass-wobble {
+  0% {
+    transform: scale(0.8, 1.2);
+  }
+  35% {
+    transform: scale(1.045, 0.96);
+  }
+  58% {
+    transform: scale(0.985, 1.018);
+  }
+  78% {
+    transform: scale(1.006, 0.994);
+  }
+}
+@keyframes glass-sheen {
+  0% {
+    opacity: 0;
+    translate: -45% 0;
+  }
+  20%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    translate: 45% 0;
+  }
+}
 @keyframes lens-stretch {
   40% {
     scale: 1.22 0.9;
@@ -732,15 +823,18 @@
   backdrop-filter: var(--glass-blur);
 }
 ::view-transition-group(app-tab-bar),
-::view-transition-group(app-menu) {
+::view-transition-group(app-menu),
+::view-transition-group(app-notices) {
   animation: none;
 }
 ::view-transition-old(app-tab-bar),
-::view-transition-old(app-menu) {
+::view-transition-old(app-menu),
+::view-transition-old(app-notices) {
   display: none;
 }
 ::view-transition-new(app-tab-bar),
-::view-transition-new(app-menu) {
+::view-transition-new(app-menu),
+::view-transition-new(app-notices) {
   animation: none;
 }
 
@@ -748,14 +842,18 @@
   .tab-bar,
   .tab-bar[data-hidden="true"],
   .tab-lens,
-  .glass-menu,
-  .glass-menu[data-open="true"],
-  .glass-menu .glass-pane::before,
-  .glass-menu .glass-pane::after,
-  .glass-menu-item,
-  .glass-menu[data-open="true"] .glass-menu-item {
+  .glass-pop,
+  .glass-pop[data-open="true"],
+  .glass-pop .glass-pane::before,
+  .glass-pop .glass-pane::after,
+  .glass-pop[data-open="true"] .glass-pane::before,
+  .glass-pop[data-open="true"] .glass-pane::after,
+  .glass-pop-item,
+  .glass-pop[data-open="true"] .glass-pop-item {
     transition: none;
   }
+  .glass-pop[data-open="true"],
+  .glass-pop[data-open="true"] .glass-sheen,
   .tab-lens-body,
   .tab-icon-pop,
   .glass-in {

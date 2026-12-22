@@ -9,6 +9,17 @@
  * in theme.css). It also leaves the control free to overflow, as the bell's
  * badge does.
  */
-export function GlassPane({ className = "" }: { className?: string }) {
-  return <span aria-hidden="true" className={`glass-pane ${className}`} />;
+export function GlassPane({
+  className = "",
+  sheen = false,
+}: {
+  className?: string;
+  /** A band of light that crosses the glass as a `.glass-pop` opens. */
+  sheen?: boolean;
+}) {
+  return (
+    <span aria-hidden="true" className={`glass-pane ${className}`}>
+      {sheen && <span className="glass-sheen" />}
+    </span>
+  );
 }

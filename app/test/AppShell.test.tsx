@@ -352,23 +352,12 @@ describe("the bottom bar", () => {
     expect(menu()).toHaveAttribute("data-open", "false");
   });
 
-  /*
-   * Three bars that fold into a cross rather than two swapped icons, so what is
-   * worth asserting is that the same elements persist across the toggle: swap
-   * one for the other and there is nothing left to animate.
-   */
-  it("folds the same three bars into a cross instead of swapping icons", async () => {
+  it("keeps the same hamburger whether the menu is open or not", async () => {
     renderShell();
-    const bars = () => Array.from(bar().querySelectorAll("button .bg-current"));
-    const before = bars();
-    expect(before).toHaveLength(3);
-
+    const icon = () => bar().querySelector("button svg")!.outerHTML;
+    const closed = icon();
     await openMenu();
-
-    expect(bars()).toEqual(before);
-    expect(before[0]!.className).toContain("rotate-45");
-    expect(before[1]!.className).toContain("opacity-0");
-    expect(before[2]!.className).toContain("-rotate-45");
+    expect(icon()).toBe(closed);
   });
 
   it("closes the menu when the page behind it is tapped", async () => {

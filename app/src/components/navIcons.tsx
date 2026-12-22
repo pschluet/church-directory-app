@@ -79,6 +79,14 @@ export function PrayerIcon({ className, filled }: IconProps) {
   );
 }
 
+export function MenuIcon({ className }: IconProps) {
+  return (
+    <Glyph className={className}>
+      <path d="M3.5 6h17M3.5 12h17M3.5 18h17" />
+    </Glyph>
+  );
+}
+
 export function DatesIcon({ className }: IconProps) {
   return (
     <Glyph className={className}>

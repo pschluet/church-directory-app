@@ -4,7 +4,7 @@ import { useLocation } from "react-router";
 import { activeTab, conversationParent, type TabKey } from "../lib/tabs";
 import { GlassPane } from "./GlassPane";
 import { Link, NavLink } from "./nav";
-import { DirectoryIcon, GroupsIcon, PrayerIcon } from "./navIcons";
+import { DirectoryIcon, GroupsIcon, MenuIcon, PrayerIcon } from "./navIcons";
 import { useResetClick } from "./useResetClick";
 
 /**
@@ -182,31 +182,7 @@ export function TabBar({ entries, footer }: { entries: MenuEntry[]; footer: Reac
           onClick={() => setMenuOpen((open) => !open)}
           className={tabClass(lit === "menu")}
         >
-          {/*
-            Three bars that fold into a cross, rather than swapping one icon for
-            another. The outer two sit 7px either side of the middle and animate
-            purely by transform, which the compositor can handle without a
-            reflow. The middle bar just fades.
-          */}
-          <span aria-hidden="true" className="flex h-6 items-center">
-            <span className="relative block h-4 w-[1.375rem]">
-              <span
-                className={`absolute left-0 top-0 block h-0.5 w-full rounded-full bg-current transition-transform duration-200 ease-out ${
-                  menuOpen ? "translate-y-[7px] rotate-45" : ""
-                }`}
-              />
-              <span
-                className={`absolute left-0 top-1/2 block h-0.5 w-full -translate-y-1/2 rounded-full bg-current transition-opacity duration-200 ease-out ${
-                  menuOpen ? "opacity-0" : "opacity-100"
-                }`}
-              />
-              <span
-                className={`absolute bottom-0 left-0 block h-0.5 w-full rounded-full bg-current transition-transform duration-200 ease-out ${
-                  menuOpen ? "-translate-y-[7px] -rotate-45" : ""
-                }`}
-              />
-            </span>
-          </span>
+          <MenuIcon />
           Menu
         </button>
       </nav>
@@ -218,14 +194,14 @@ export function TabBar({ entries, footer }: { entries: MenuEntry[]; footer: Reac
         data-testid="glass-menu"
         data-open={menuOpen && !hidden}
         inert={!menuOpen || hidden}
-        className="glass-menu fixed z-40 flex flex-col rounded-[1.75rem]"
+        className="glass-menu glass-pop fixed z-40 flex flex-col"
       >
-        <GlassPane />
+        <GlassPane sheen />
         <div className="min-h-0 overflow-y-auto overscroll-contain p-2">
           <nav aria-label="More">
             <ul>
               {entries.map(({ to, label, Icon }, index) => (
-                <li key={to} className="glass-menu-item" style={{ "--i": index } as object}>
+                <li key={to} className="glass-pop-item" style={{ "--i": index } as object}>
                   <NavLink
                     to={to}
                     onClick={() => setMenuOpen(false)}
@@ -243,7 +219,7 @@ export function TabBar({ entries, footer }: { entries: MenuEntry[]; footer: Reac
             </ul>
           </nav>
           <div
-            className="glass-menu-item mx-2 mt-2 border-t border-ink/10 px-2 pb-1 pt-3"
+            className="glass-pop-item mx-2 mt-2 border-t border-ink/10 px-2 pb-1 pt-3"
             style={{ "--i": entries.length } as object}
           >
             {footer}
