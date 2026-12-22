@@ -101,6 +101,8 @@ function renderShell(
               element={
                 <>
                   <p>Directory page</p>
+                  <input aria-label="Search" />
+                  <input type="checkbox" aria-label="Filter" />
                   <Link to="/people/1">Open a person</Link>
                   {/* A push that only changes the query string, which is what
                       Directory's filter checkbox does. */}
@@ -333,6 +335,37 @@ describe("the bottom bar", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  describe("while a field has focus", () => {
+    const touch = (coarse: boolean) =>
+      vi.spyOn(window, "matchMedia").mockReturnValue({ matches: coarse } as MediaQueryList);
+
+    it("steps aside on a touch screen, and comes back when the field lets go", async () => {
+      touch(true);
+      renderShell();
+      await userEvent.click(screen.getByLabelText("Search"));
+      await waitFor(() => expect(bar()).toHaveAttribute("data-hidden", "true"));
+
+      await userEvent.tab();
+      await waitFor(() => expect(bar()).toHaveAttribute("data-hidden", "false"));
+    });
+
+    it("stays for a checkbox, which opens no keyboard", async () => {
+      touch(true);
+      renderShell();
+      await userEvent.click(screen.getByLabelText("Filter"));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(bar()).toHaveAttribute("data-hidden", "false");
+    });
+
+    it("stays with a mouse, where a field having focus says nothing about a keyboard", async () => {
+      touch(false);
+      renderShell();
+      await userEvent.click(screen.getByLabelText("Search"));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(bar()).toHaveAttribute("data-hidden", "false");
+    });
   });
 
   it("opens and closes the menu from its button", async () => {

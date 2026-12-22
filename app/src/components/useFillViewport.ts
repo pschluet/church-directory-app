@@ -32,7 +32,7 @@ function isTyping(): boolean {
 }
 
 /** A finger rather than a mouse -- the case where a keyboard takes half the screen. */
-function isTouchScreen(): boolean {
+export function isTouchScreen(): boolean {
   return window.matchMedia?.("(hover: none) and (pointer: coarse)").matches ?? false;
 }
 

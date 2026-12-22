@@ -4,6 +4,7 @@ import { useLocation } from "react-router";
 import { activeTab, conversationParent, type TabKey } from "../lib/tabs";
 import { GlassPane } from "./GlassPane";
 import { Link, NavLink } from "./nav";
+import { isTouchScreen } from "./useFillViewport";
 import { DirectoryIcon, GroupsIcon, MenuIcon, PrayerIcon } from "./navIcons";
 import { useResetClick } from "./useResetClick";
 
@@ -34,13 +35,42 @@ export interface MenuEntry {
   Icon: ComponentType<{ className?: string }>;
 }
 
+/** Input types that open a keyboard, as opposed to a checkbox or a button. */
+const TEXT_INPUT_TYPES = new Set([
+  "text",
+  "search",
+  "email",
+  "tel",
+  "url",
+  "password",
+  "number",
+  "date",
+  "time",
+  "datetime-local",
+  "month",
+  "week",
+]);
+
+function textFieldFocused(): boolean {
+  const active = document.activeElement;
+  if (active instanceof HTMLTextAreaElement) return true;
+  if (active instanceof HTMLInputElement) return TEXT_INPUT_TYPES.has(active.type);
+  return active instanceof HTMLElement && active.isContentEditable;
+}
+
 /**
- * Whether a software keyboard is up. It covers the bottom of the visual
- * viewport without moving `position: fixed`, and when iOS pans the page to
- * reveal the field, the bar would otherwise ride up over it.
+ * Whether a software keyboard is probably up, when the bar should give way.
+ *
+ * Two signals, because neither is dependable alone. A keyboard covers the
+ * bottom of the visual viewport without moving `position: fixed`, so the bar
+ * would otherwise ride up over it -- but the viewport is not always told (an
+ * iPad with a hardware keyboard, a simulator whose keyboard is not drawn), and
+ * a field with focus on a touch screen is the keyboard's cause, not its effect.
  */
 function useKeyboardOpen(): boolean {
-  const [open, setOpen] = useState(false);
+  const [covered, setCovered] = useState(false);
+  const [typing, setTyping] = useState(false);
+
   useEffect(() => {
     const viewport = window.visualViewport;
     if (!viewport) return;
@@ -48,13 +78,31 @@ function useKeyboardOpen(): boolean {
       // Pinched in, the visible part is smaller too, and that is not a keyboard.
       const visible = viewport.height * (viewport.scale ?? 1);
       // More than any browser toolbar, less than any keyboard.
-      setOpen(document.documentElement.clientHeight - visible > 150);
+      setCovered(document.documentElement.clientHeight - visible > 150);
     };
     measure();
     viewport.addEventListener("resize", measure);
     return () => viewport.removeEventListener("resize", measure);
   }, []);
-  return open;
+
+  useEffect(() => {
+    // After a tick on the way out: focus moving from one field to the next
+    // passes through nothing, and the bar should not flicker between them.
+    let settle: ReturnType<typeof setTimeout> | undefined;
+    const update = () => {
+      clearTimeout(settle);
+      settle = setTimeout(() => setTyping(isTouchScreen() && textFieldFocused()), 0);
+    };
+    document.addEventListener("focusin", update);
+    document.addEventListener("focusout", update);
+    return () => {
+      clearTimeout(settle);
+      document.removeEventListener("focusin", update);
+      document.removeEventListener("focusout", update);
+    };
+  }, []);
+
+  return covered || typing;
 }
 
 export function TabBar({ entries, footer }: { entries: MenuEntry[]; footer: ReactNode }) {
