@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen } from "@testing-library/react";
-import { useRef } from "react";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import { useRef, useState } from "react";
 import { useFillViewport } from "../src/components/useFillViewport";
 
 /**
@@ -19,15 +19,23 @@ function Probe({
   min,
   holdWhileTyping,
   clearHomeIndicator,
+  alignToBar,
 }: {
   top: number;
   gap?: number;
   min?: number;
   holdWhileTyping?: boolean;
   clearHomeIndicator?: boolean;
+  alignToBar?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const height = useFillViewport(ref, { gap, min, holdWhileTyping, clearHomeIndicator });
+  const height = useFillViewport(ref, {
+    gap,
+    min,
+    holdWhileTyping,
+    clearHomeIndicator,
+    alignToBar,
+  });
   return (
     <div
       ref={(node) => {
@@ -71,6 +79,130 @@ describe("useFillViewport", () => {
     });
     render(<Probe top={300} />);
     expect(measured()).toBe("376");
+  });
+
+  it("ends above the phone's bottom bar while that is showing", () => {
+    const real = window.getComputedStyle.bind(window);
+    vi.stubGlobal("getComputedStyle", (element: Element) =>
+      (element as HTMLElement).style.cssText.includes("position: fixed")
+        ? ({ paddingBottom: "84px" } as CSSStyleDeclaration)
+        : real(element)
+    );
+    vi.stubGlobal("innerHeight", 900);
+    document.documentElement.dataset.tabBar = "shown";
+    try {
+      render(<Probe top={300} />);
+      // 900 - 300 - 24 - 84.
+      expect(measured()).toBe("492");
+    } finally {
+      delete document.documentElement.dataset.tabBar;
+    }
+  });
+
+  describe("alignToBar, for a message box that takes the bottom bar's place", () => {
+    function stubBarInset(paddingBottom: string) {
+      const real = window.getComputedStyle.bind(window);
+      vi.stubGlobal(
+        "getComputedStyle",
+        vi.fn((element: Element) => {
+          const style = (element as HTMLElement).style;
+          const probe = style?.position === "fixed" && style?.visibility === "hidden";
+          // Only the probe is asked for `--app-tab-bar-inset`.
+          return probe && style.cssText.includes("--app-tab-bar-inset")
+            ? { paddingBottom }
+            : real(element);
+        })
+      );
+    }
+
+    it("ends on the line the bar would rest on, not a gap and the whole home indicator", () => {
+      vi.stubGlobal("innerHeight", 900);
+      stubBarInset("26px");
+      render(<Probe top={300} gap={0} alignToBar />);
+      // 900 - 300 - 26.
+      expect(measured()).toBe("574");
+    });
+
+    it("still adds the gap it was given", () => {
+      vi.stubGlobal("innerHeight", 900);
+      stubBarInset("26px");
+      render(<Probe top={300} gap={4} alignToBar />);
+      expect(measured()).toBe("570");
+    });
+
+    it("ignores the home indicator and the bar's clearance, which it replaces", () => {
+      vi.stubGlobal("innerHeight", 900);
+      stubBarInset("12px");
+      document.documentElement.dataset.tabBar = "shown";
+      try {
+        render(<Probe top={300} gap={0} alignToBar clearHomeIndicator />);
+        expect(measured()).toBe("588");
+      } finally {
+        delete document.documentElement.dataset.tabBar;
+      }
+    });
+  });
+
+  it("measures when the element turns up after the first render", () => {
+    // A message pane is rendered once its messages have loaded. Nothing about the
+    // window changes when it appears -- it is pulled up under the header rather
+    // than pushing the page taller -- so the render that has it is the moment.
+    vi.stubGlobal("innerHeight", 900);
+    function Later() {
+      const ref = useRef<HTMLDivElement>(null);
+      const [loaded, setLoaded] = useState(false);
+      const height = useFillViewport(ref, { gap: 0 });
+      return (
+        <>
+          <button type="button" onClick={() => setLoaded(true)}>
+            load
+          </button>
+          {loaded && (
+            <div
+              ref={(node) => {
+                if (node) node.getBoundingClientRect = () => ({ top: 100 }) as DOMRect;
+                ref.current = node;
+              }}
+              data-testid="later"
+              data-height={height ?? "none"}
+            />
+          )}
+        </>
+      );
+    }
+    render(<Later />);
+    act(() => screen.getByRole("button", { name: "load" }).click());
+    expect(screen.getByTestId("later").dataset.height).toBe("800");
+  });
+
+  it("measures again when the page moves the element by changing the root's style", async () => {
+    vi.stubGlobal("innerHeight", 900);
+    let top = 300;
+    function Moving() {
+      const ref = useRef<HTMLDivElement>(null);
+      const height = useFillViewport(ref, { gap: 0 });
+      return (
+        <div
+          ref={(node) => {
+            if (node) node.getBoundingClientRect = () => ({ top }) as DOMRect;
+            ref.current = node;
+          }}
+          data-testid="moving"
+          data-height={height ?? "none"}
+        />
+      );
+    }
+    render(<Moving />);
+    expect(screen.getByTestId("moving").dataset.height).toBe("600");
+
+    // What AppShell does when it has measured the header.
+    top = 0;
+    document.documentElement.style.setProperty("--app-header-height", "127px");
+    try {
+      await waitFor(() => expect(screen.getByTestId("moving").dataset.height).toBe("900"));
+    } finally {
+      document.documentElement.style.removeProperty("--app-header-height");
+    }
   });
 
   describe("clearHomeIndicator, for a bar that sits at the bottom of the screen", () => {

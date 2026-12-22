@@ -1,6 +1,7 @@
-import { createBrowserRouter, Navigate, ScrollRestoration } from "react-router";
+import { createBrowserRouter, Navigate, ScrollRestoration, useLocation } from "react-router";
 import { useAuth } from "./context/AuthContext";
 import { MeProvider, useMe } from "./context/MeContext";
+import { HOME_PATH } from "./lib/tabs";
 import { AppShell } from "./components/AppShell";
 import { NavStackProvider } from "./components/NavStack";
 import { GroupGuidelinesGate } from "./components/GroupGuidelinesGate";
@@ -26,6 +27,20 @@ import { FamilyDetail } from "./pages/FamilyDetail";
 import { AdminUsers } from "./pages/AdminUsers";
 import { ChurchSettings } from "./pages/ChurchSettings";
 import { AuditLog } from "./pages/AuditLog";
+
+/**
+ * `/` opens Groups.
+ *
+ * It used to be the Directory, whose search and filter live in the query
+ * string, so a link or bookmark from then that carries either still opens the
+ * Directory with them. Exported for its test.
+ */
+export function Home() {
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  const directory = params.has("q") || params.has("accountHoldersOnly");
+  return <Navigate to={directory ? `/directory${search}` : HOME_PATH} replace />;
+}
 
 /*
  * A data router rather than `<BrowserRouter>` + `<Routes>`, and not for the sake
@@ -55,7 +70,8 @@ export const router = createBrowserRouter([
   {
     element: <RootGate />,
     children: [
-      { index: true, element: <Directory /> },
+      { index: true, element: <Home /> },
+      { path: "directory", element: <Directory /> },
       /*
         Reached from the Directory rather than from the nav, per the requirement.
         Guarded because Map View is a per-parish switch: a member of a parish
@@ -242,14 +258,14 @@ function SignedIn() {
 /**
  * Map View is a per-parish switch a super admin controls.
  *
- * Home rather than a notice, matching `RequireRole` and the `*` route: a page
+ * The Directory rather than a notice, since that is where Map View lives: a page
  * you do not have is not a page worth explaining, and the Directory does not
  * offer the link in the first place. Both read the same `mapViewEnabled` off
  * `useMe`, so the link and the route cannot disagree.
  */
 function RequireMapView({ children }: { children: React.ReactNode }) {
   const { mapViewEnabled } = useMe();
-  if (!mapViewEnabled) return <Navigate to="/" replace />;
+  if (!mapViewEnabled) return <Navigate to="/directory" replace />;
   return children;
 }
 

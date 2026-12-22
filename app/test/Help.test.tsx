@@ -104,6 +104,9 @@ describe("Help", () => {
   it("links on to the directory", () => {
     renderHelp(DESKTOP);
 
-    expect(screen.getByRole("link", { name: /Open the directory/ })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: /Open the directory/ })).toHaveAttribute(
+      "href",
+      "/directory"
+    );
   });
 });

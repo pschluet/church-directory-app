@@ -32,23 +32,34 @@ function isTyping(): boolean {
 }
 
 /** A finger rather than a mouse -- the case where a keyboard takes half the screen. */
-function isTouchScreen(): boolean {
+export function isTouchScreen(): boolean {
   return window.matchMedia?.("(hover: none) and (pointer: coarse)").matches ?? false;
 }
 
 /**
- * The home-indicator strip at the bottom of a notched iPhone, in pixels. Read by
- * letting CSS resolve `env()` on a probe, since JavaScript has no direct access.
- * Zero anywhere there is no inset, and in jsdom, which does not parse `env()`.
+ * A CSS length in pixels. Read by letting CSS resolve it on a probe, since
+ * JavaScript has no direct access to `env()`. Zero in jsdom, which does not
+ * parse it.
  */
-function safeAreaBottom(): number {
+function resolveLength(length: string): number {
   const probe = document.createElement("div");
-  probe.style.cssText =
-    "position:fixed;visibility:hidden;pointer-events:none;padding-bottom:env(safe-area-inset-bottom)";
+  probe.style.cssText = `position:fixed;visibility:hidden;pointer-events:none;padding-bottom:${length}`;
   document.body.appendChild(probe);
   const inset = parseFloat(getComputedStyle(probe).paddingBottom);
   probe.remove();
   return Number.isFinite(inset) ? inset : 0;
+}
+
+/** The home-indicator strip at the bottom of a notched iPhone; zero without one. */
+const safeAreaBottom = () => resolveLength("env(safe-area-inset-bottom)");
+
+/**
+ * How much of the bottom of the window the phone's glass bar takes, home
+ * indicator included. Zero from `md` up and wherever the bar is hidden.
+ */
+export function tabBarClearance(): number {
+  if (document.documentElement.dataset.tabBar !== "shown") return 0;
+  return resolveLength("var(--app-tab-bar-clearance)");
 }
 
 export function useFillViewport(
@@ -58,12 +69,19 @@ export function useFillViewport(
     min = 320,
     holdWhileTyping = false,
     clearHomeIndicator = false,
+    alignToBar = false,
   }: {
     gap?: number;
     min?: number;
     holdWhileTyping?: boolean;
     /** Also leave room for the home-indicator strip, so a bottom bar clears the bezel. */
     clearHomeIndicator?: boolean;
+    /**
+     * End on the line the phone's bottom bar rests on (`--app-tab-bar-inset`),
+     * in place of the home indicator's strip: for a page that has taken the bar's
+     * place with a message box, which then sits exactly where the bar would.
+     */
+    alignToBar?: boolean;
   } = {}
 ): number | null {
   const [height, setHeight] = useState<number | null>(null);
@@ -102,9 +120,22 @@ export function useFillViewport(
      */
     const top = element.getBoundingClientRect().top + window.scrollY;
 
-    const bottomGap = gap + (clearHomeIndicator ? safeAreaBottom() : 0);
+    const bottomGap = alignToBar
+      ? gap + resolveLength("var(--app-tab-bar-inset)")
+      : gap + (tabBarClearance() || (clearHomeIndicator ? safeAreaBottom() : 0));
     setHeight(Math.max(Math.round(viewport - top - bottomGap), min));
-  }, [ref, gap, min, holdWhileTyping, clearHomeIndicator]);
+  }, [ref, gap, min, holdWhileTyping, clearHomeIndicator, alignToBar]);
+
+  /*
+   * Until there is a height: the element may not exist yet when the effect below
+   * runs -- a message pane is rendered once its messages have loaded -- and
+   * nothing about the window or the document changes when it appears, now that
+   * it is pulled up under the header instead of pushing the page taller. A
+   * render that has the element and no height is the moment to measure.
+   */
+  useEffect(() => {
+    if (height === null && ref.current) measure();
+  });
 
   useEffect(() => {
     measure();
@@ -124,6 +155,19 @@ export function useFillViewport(
     observer?.observe(document.documentElement);
 
     /*
+     * And the page can move the element without resizing anything: AppShell
+     * publishes the header's height as a style on the root once it has measured
+     * it, and a pane that is pulled up by that amount (see OVERLAP_PANE) would
+     * otherwise keep the height worked out for where it used to be.
+     */
+    const mutations =
+      typeof MutationObserver === "undefined" ? null : new MutationObserver(measure);
+    mutations?.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["style", "data-tab-bar"],
+    });
+
+    /*
      * Measuring was skipped while a field had focus, so catch up once it lets
      * go -- after a moment, so the keyboard has finished going away and the
      * viewport has its full height back before it is read.
@@ -141,6 +185,7 @@ export function useFillViewport(
       window.removeEventListener("resize", measure);
       window.visualViewport?.removeEventListener("resize", measure);
       observer?.disconnect();
+      mutations?.disconnect();
     };
   }, [measure, holdWhileTyping]);
 

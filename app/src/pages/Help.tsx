@@ -128,7 +128,7 @@ export function Help() {
 
         <p className="text-center">
           <Link
-            to="/"
+            to="/directory"
             className="font-bold text-primary underline-offset-2 hover:text-accent hover:underline"
           >
             Open the directory →

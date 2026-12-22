@@ -10,6 +10,8 @@ import {
 import { api } from "../lib/api";
 import { qk } from "../lib/queryKeys";
 import { formatPostedAt } from "../lib/format";
+import { GlassPane } from "./GlassPane";
+import { usePresence } from "./usePresence";
 import { useNow } from "./ui";
 
 /**
@@ -54,9 +56,16 @@ export function inboxQueryOptions() {
  * Opening it reads nothing: a notification is read once it is clicked, and
  * "Mark all read" in the panel's header clears the rest in one go.
  */
-export function NotificationBell({ className = "" }: { className?: string }) {
+export function NotificationBell({
+  floating = false,
+}: {
+  /** The phone's copy: a round pane of glass over the page, not part of a row. */
+  floating?: boolean;
+}) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
+  // Still rendered for as long as `.glass-pop` takes to close.
+  const mounted = usePresence(open, 240);
   const containerRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -66,8 +75,8 @@ export function NotificationBell({ className = "" }: { className?: string }) {
    * How far right of its `right-0` placement the panel has to sit, in px.
    *
    * Right-aligning to the bell is only enough when the bell is the rightmost
-   * thing in the header, and it is not -- the settings gear and the hamburger
-   * are outside it. That leaves the panel needing a 388px viewport to clear the
+   * thing in the header, and on a desktop it is not -- the settings gear and
+   * the account are outside it, as the hamburger once was on a phone. That leaves the panel needing a 388px viewport to clear the
    * left edge, so a 360px phone (a 1080px screen at DPR 3, which is most of
    * them) chops 28px off it, with no horizontal scroll to reach the rest.
    *
@@ -174,20 +183,18 @@ export function NotificationBell({ className = "" }: { className?: string }) {
    * spot for a frame.
    */
   useLayoutEffect(() => {
-    // Cleared on the way closed, so the next open measures from `right-0`
-    // rather than from wherever the last one ended up.
-    if (!open) {
-      setShift(0);
-      return;
-    }
+    if (!open) return;
     const panel = panelRef.current;
     if (!panel) return;
+
+    // Measured from `right-0`: opened again before it had finished closing, it
+    // still wears the last nudge, which may be wrong for the window by now.
+    panel.style.right = "";
 
     // 1rem either side, which is the 2rem the `max-w` reserves.
     const GUTTER = 16;
     const box = panel.getBoundingClientRect();
     const overhang = GUTTER - box.left;
-    if (overhang <= 0) return;
     /*
      * The smallest nudge that clears the edge, rather than parking the panel
      * against the right gutter: it stays as close to the bell it belongs to as
@@ -196,7 +203,10 @@ export function NotificationBell({ className = "" }: { className?: string }) {
      * view instead of trading one clipped edge for the other.
      */
     const roomOnTheRight = window.innerWidth - GUTTER - box.right;
-    setShift(Math.min(overhang, Math.max(0, roomOnTheRight)));
+    const nudge = Math.max(0, Math.min(overhang, Math.max(0, roomOnTheRight)));
+    setShift(nudge);
+    // Put back by hand too, since React writes nothing for an unchanged style.
+    if (nudge > 0) panel.style.right = `${-nudge}px`;
   }, [open]);
 
   // So "2 minutes ago" in the panel keeps up with the clock instead of freezing
@@ -223,7 +233,7 @@ export function NotificationBell({ className = "" }: { className?: string }) {
   }
 
   return (
-    <div ref={containerRef} className={`relative ${className}`}>
+    <div ref={containerRef} className="relative">
       <button
         ref={buttonRef}
         type="button"
@@ -234,8 +244,12 @@ export function NotificationBell({ className = "" }: { className?: string }) {
         aria-expanded={open}
         aria-controls={panelId}
         onClick={toggle}
-        className="tap-target relative inline-flex items-center justify-center rounded-md text-ink transition hover:bg-surface-muted hover:text-primary"
+        data-app-bell={floating ? "" : undefined}
+        className={`tap-target relative inline-flex items-center justify-center text-ink transition hover:text-primary ${
+          floating ? "isolate rounded-full" : "rounded-md hover:bg-surface-muted"
+        }`}
       >
+        {floating && <GlassPane />}
         {/* Inline SVG, as everywhere else here -- the app ships no icon package. */}
         <svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5 fill-current">
           <path d="M10 2a5 5 0 0 0-5 5v3.28l-1.3 2.44A.75.75 0 0 0 4.36 14h11.28a.75.75 0 0 0 .66-1.28L15 10.28V7a5 5 0 0 0-5-5Z" />
@@ -256,68 +270,91 @@ export function NotificationBell({ className = "" }: { className?: string }) {
         )}
       </button>
 
-      {open && (
+      {mounted && (
+        /*
+         * Two elements: this one is placed and measured, and the one inside is
+         * what grows and wobbles, so the measurement above never catches the
+         * panel at a fraction of its size. On the way out it is only a picture,
+         * so it is hidden from everything but the eye at once.
+         */
         <div
           ref={panelRef}
           id={panelId}
           role="dialog"
           aria-label="Notifications"
+          aria-hidden={!open}
+          inert={!open}
+          data-app-notices
           style={shift > 0 ? { right: -shift } : undefined}
-          className="absolute right-0 z-30 mt-1 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-line bg-surface text-left shadow-xl"
+          className="absolute right-0 z-30 mt-2 w-80 max-w-[calc(100vw-2rem)] text-left"
         >
-          <div className="flex items-center justify-between gap-2 border-b border-line bg-surface-muted px-3 py-2">
-            <div className="flex min-w-0 items-center gap-2">
-              <h2 className="text-sm font-bold text-ink">Notifications</h2>
-              {unread > 0 ? (
-                <span
-                  aria-live="polite"
-                  className="inline-flex items-center rounded-full bg-primary px-2 text-[0.6875rem] font-bold leading-5 text-white"
-                >
-                  {unread} new
-                </span>
-              ) : notifications.length > 0 ? (
-                <span
-                  aria-live="polite"
-                  className="inline-flex items-center gap-1 text-xs text-ink-muted"
-                >
-                  <CheckIcon className="h-3.5 w-3.5" />
-                  All caught up
-                </span>
-              ) : null}
-            </div>
-            {unread > 0 && (
-              <button
-                type="button"
-                onClick={markEverythingRead}
-                className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-bold text-primary transition hover:bg-primary/10 focus-visible:bg-primary/10"
-              >
-                <DoubleCheckIcon className="h-4 w-4" />
-                Mark all read
-              </button>
-            )}
-          </div>
+          <div
+            data-open={open}
+            className="glass-notices glass-pop relative isolate"
+            style={{ "--bell-shift": `${shift}px` } as object}
+          >
+            <GlassPane />
+            <div className="overflow-hidden rounded-[inherit]">
+              <div className="glass-pop-item flex items-center justify-between gap-2 border-b border-ink/10 px-4 py-2.5">
+                <div className="flex min-w-0 items-center gap-2">
+                  <h2 className="text-sm font-bold text-ink">Notifications</h2>
+                  {unread > 0 ? (
+                    <span
+                      aria-live="polite"
+                      className="inline-flex items-center rounded-full bg-primary px-2 text-[0.6875rem] font-bold leading-5 text-white"
+                    >
+                      {unread} new
+                    </span>
+                  ) : notifications.length > 0 ? (
+                    <span
+                      aria-live="polite"
+                      className="inline-flex items-center gap-1 text-xs text-ink-muted"
+                    >
+                      <CheckIcon className="h-3.5 w-3.5" />
+                      All caught up
+                    </span>
+                  ) : null}
+                </div>
+                {unread > 0 && (
+                  <button
+                    type="button"
+                    onClick={markEverythingRead}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-bold text-primary transition hover:bg-primary/10 focus-visible:bg-primary/10"
+                  >
+                    <DoubleCheckIcon className="h-4 w-4" />
+                    Mark all read
+                  </button>
+                )}
+              </div>
 
-          {notifications.length === 0 ? (
-            <p className="px-3 py-4 text-sm text-ink-muted">Nothing new.</p>
-          ) : (
-            <ul className="max-h-96 divide-y divide-line overflow-y-auto">
-              {notifications.map((notification, index) => (
-                <li key={notification.id}>
-                  <NotificationRow
-                    notification={notification}
-                    now={now}
-                    // Staggered only for the sweep, so a single click or a
-                    // refetch changes its row at once.
-                    delayMs={sweeping ? Math.min(index, 10) * 45 : 0}
-                    onClick={() => {
-                      if (!notification.read) markOneRead.mutate(notification.id);
-                      setOpen(false);
-                    }}
-                  />
-                </li>
-              ))}
-            </ul>
-          )}
+              {notifications.length === 0 ? (
+                <p className="glass-pop-item px-4 py-4 text-sm text-ink-muted">Nothing new.</p>
+              ) : (
+                <ul className="max-h-96 divide-y divide-ink/10 overflow-y-auto overscroll-contain">
+                  {notifications.map((notification, index) => (
+                    <li
+                      key={notification.id}
+                      className="glass-pop-item"
+                      // Capped at what fits, so a long list is not still arriving.
+                      style={{ "--i": Math.min(index, 7) + 1 } as object}
+                    >
+                      <NotificationRow
+                        notification={notification}
+                        now={now}
+                        // Staggered only for the sweep, so a single click or a
+                        // refetch changes its row at once.
+                        delayMs={sweeping ? Math.min(index, 10) * 45 : 0}
+                        onClick={() => {
+                          if (!notification.read) markOneRead.mutate(notification.id);
+                          setOpen(false);
+                        }}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>
@@ -355,8 +392,8 @@ function NotificationRow({
       onClick={onClick}
       data-unread={unread || undefined}
       style={delay}
-      className={`relative flex items-start gap-3 px-3 py-3 ${transition} ${
-        unread ? "bg-primary/[0.06] hover:bg-primary/10" : "bg-surface hover:bg-surface-muted"
+      className={`relative flex items-start gap-3 px-4 py-3 ${transition} ${
+        unread ? "bg-primary/[0.07] hover:bg-primary/[0.12]" : "hover:bg-white/50"
       }`}
     >
       {/* The rail: unread rows hang off it, and it retracts as they are read. */}

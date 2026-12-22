@@ -1,13 +1,19 @@
+import { useLocation } from "react-router";
+import { conversationParent } from "../lib/tabs";
+import { GlassPane } from "./GlassPane";
 import { useNavStack } from "./NavStack";
 
 /**
  * The chevron in the top left, and nothing until there is somewhere to go.
  *
- * Deliberately the quietest control in the header: `text-ink-muted` where the
- * bell and the gear are `text-ink`, and no border or fill of its own. It is the
- * one thing up there that is not a destination -- it undoes rather than does --
- * and drawing it at the same weight as the parish name would give the top of
- * every page a piece of chrome competing with its own title.
+ * On a phone it is a round pane of glass floating over the page, opposite the
+ * bell. From `md` up it is deliberately the quietest control in the header:
+ * `text-ink-muted`, and no border or fill of its own, because drawing it at the
+ * weight of the parish name would put it in competition with the page's title.
+ *
+ * A conversation always has one, even with nothing behind it: the bottom bar is
+ * hidden there, so a chat opened from a notification would otherwise be a dead
+ * end. It leads to the page above instead -- see `conversationParent`.
  *
  * A real history pop rather than a `Link` back to the parent, which is what
  * makes the previous page come back *as it was* -- its scroll offset, its open
@@ -18,26 +24,26 @@ import { useNavStack } from "./NavStack";
  * ships no icon package.
  */
 export function BackButton() {
-  const { canGoBack, goBack } = useNavStack();
+  const { canGoBack, goBack, resetTo } = useNavStack();
+  const { pathname } = useLocation();
+  const parent = conversationParent(pathname);
 
-  if (!canGoBack) return null;
+  if (!canGoBack && !parent) return null;
 
   return (
     <button
       type="button"
       aria-label="Back"
-      onClick={goBack}
+      onClick={() => (canGoBack || !parent ? goBack() : resetTo(parent, "back"))}
+      data-app-back
       /*
-       * `-ml-2` pulls the 44px tap target back to the optical edge of the
-       * container's `px-4`, the same trick the hamburger uses with `-mr-2` at
-       * the other end of the row.
-       *
        * From `md` up the header turns into a centred column, so the button
        * leaves the flow and pins itself to the corner instead -- see the
        * `md:contents` group in AppShell for why that is enough.
        */
-      className="tap-target -ml-2 inline-flex shrink-0 items-center justify-center rounded-md text-ink-muted transition hover:bg-surface-muted hover:text-primary md:absolute md:left-2 md:top-2 md:ml-0"
+      className="glass-in tap-target isolate relative pointer-events-auto inline-flex shrink-0 items-center justify-center rounded-full text-ink transition hover:text-primary md:absolute md:left-2 md:top-2 md:rounded-md md:text-ink-muted md:hover:bg-surface-muted"
     >
+      <GlassPane className="md:hidden" />
       <svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5 fill-current">
         <path d="M12.71 4.29a1 1 0 0 1 0 1.42L8.42 10l4.29 4.29a1 1 0 0 1-1.42 1.42l-5-5a1 1 0 0 1 0-1.42l5-5a1 1 0 0 1 1.42 0Z" />
       </svg>

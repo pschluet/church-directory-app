@@ -12,7 +12,8 @@ import { GroupGuidelinesList } from "./GroupGuidelinesInfo";
  *
  * Nothing behind it renders until the member has agreed to the current
  * version, so no group is fetched first. "Not now" is the only way out other
- * than agreeing: it goes home rather than leaving a blank page behind a
+ * than agreeing: it goes to the directory -- not home, which is Groups and so
+ * would only open this again -- rather than leaving a blank page behind a
  * dialog nobody can close.
  */
 export function GroupGuidelinesGate({ children }: { children: ReactNode }) {
@@ -64,7 +65,7 @@ export function GroupGuidelinesGate({ children }: { children: ReactNode }) {
           <Button onClick={agree} disabled={!checked || busy}>
             {busy ? "Saving…" : "Agree"}
           </Button>
-          <Button variant="ghost" onClick={() => navigate("/")} disabled={busy}>
+          <Button variant="ghost" onClick={() => navigate("/directory")} disabled={busy}>
             Not now
           </Button>
         </div>

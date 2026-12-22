@@ -282,7 +282,9 @@ export function PersonDetail() {
         queryClient.invalidateQueries({ queryKey: qk.specialDates(organizationId) }),
       ]);
       // Staying here would leave the page fetching a person the API now 404s.
-      void navigate(person.familyId ? `/families/${person.familyId}` : "/", { replace: true });
+      void navigate(person.familyId ? `/families/${person.familyId}` : "/directory", {
+        replace: true,
+      });
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Could not delete that person");
       setBusy(false);
