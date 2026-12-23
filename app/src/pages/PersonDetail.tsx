@@ -413,12 +413,12 @@ export function PersonDetail() {
           title={name}
           subtitle={person.familyId && `${person.familyName} family`}
           // The name is under the photo, so it takes longer to scroll away.
-          collapseAfter={158}
+          collapseAfter={182}
         >
           {menu}
         </CollapsedHeader>
       )}
-      <div className="-mt-[var(--app-header-overlap)] mb-6 flex flex-col gap-3 pt-[calc(env(safe-area-inset-top)+2.5rem)] md:mt-0 md:flex-row md:items-start md:gap-8 md:pt-0">
+      <div className="-mt-[var(--app-header-overlap)] mb-6 flex flex-col gap-3 pt-[calc(env(safe-area-inset-top)+4rem)] md:mt-0 md:flex-row md:items-start md:gap-8 md:pt-0">
         {/* Fixed-width sidebar from md up, so the photo never crowds the
             details beside it. Nothing but the photo lives here any more -- its
             controls are in the menu by the name. */}
