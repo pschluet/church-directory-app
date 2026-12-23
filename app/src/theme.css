@@ -916,6 +916,20 @@
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
 }
+/*
+ * Going back to a page with no chevron. The browser fades the picture but not
+ * the group, whose blur would sit over that page's title as a gray disc until
+ * the slide ended -- so the group fades too, and is gone well before then.
+ * `data-back-button` already describes the new page by now: see BackButton.
+ */
+:root:not([data-back-button])::view-transition-group(app-back) {
+  animation: glass-out 120ms ease-out both;
+}
+@keyframes glass-out {
+  to {
+    opacity: 0;
+  }
+}
 ::view-transition-group(app-tab-bar),
 ::view-transition-group(app-menu),
 ::view-transition-group(app-notices) {
