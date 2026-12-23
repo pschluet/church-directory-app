@@ -861,6 +861,16 @@ function EntryCard({
               <dt className="inline font-bold">Type: </dt>
               <dd className="inline">{auditEntityTypeLabel(entry.entityType)}</dd>
             </div>
+            {entry.target.path && (
+              <div>
+                <dt className="inline font-bold">Message: </dt>
+                <dd className="inline">
+                  <Link to={entry.target.path} className="text-primary hover:text-accent">
+                    View message
+                  </Link>
+                </dd>
+              </div>
+            )}
             {entry.entityId && (
               <div>
                 <dt className="inline font-bold">Record: </dt>

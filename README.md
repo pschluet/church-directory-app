@@ -686,7 +686,8 @@ normal `git push`.
       > open a PR and list your assumptions. If a wrong guess would waste significant work, or it
       > affects privacy, permissions or stored data, don't open a PR: end with numbered questions,
       > each with a recommended answer. The repo is public: don't quote the feedback or name
-      > anyone in code, commits or PRs. Never merge.
+      > anyone in code, commits or PRs. If you open a PR, include the feedback link given above
+      > the BEGIN line in its description, as "Feedback: <link>". Never merge.
 
     - Add an **API trigger** to it and generate a token. It is shown once, and anyone holding it
       can start sessions on your account.

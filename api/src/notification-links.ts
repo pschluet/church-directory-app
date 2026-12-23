@@ -71,6 +71,28 @@ export function messagePath(
   return `${parent}${query}`;
 }
 
+/** An event's or a sign-up's page, or a message's thread -- wherever replying to this post happens. */
+export function discussionPath(groupId: string, post: { id: string; kind: GroupPostKind }): string {
+  return post.kind === "EVENT"
+    ? eventDetailPath(groupId, post.id)
+    : post.kind === "SIGNUP"
+      ? signupDetailPath(groupId, post.id)
+      : threadPath(groupId, post.id);
+}
+
+/**
+ * A message on the page about its own conversation, rather than in the group's
+ * feed: its thread, its event's page or its sign-up's page. A reply is named
+ * in the link, so the page scrolls to it.
+ */
+export function discussionMessagePath(
+  groupId: string,
+  post: { id: string; parentPostId: string | null; kind: GroupPostKind },
+  parentKind?: GroupPostKind | null
+): string {
+  return post.parentPostId ? messagePath(groupId, post, parentKind) : discussionPath(groupId, post);
+}
+
 /**
  * Where tapping a notification lands -- the message it is about (which the
  * page then scrolls to and lights), its group when it is about no one message,

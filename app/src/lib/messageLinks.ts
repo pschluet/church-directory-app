@@ -19,6 +19,8 @@ import { MESSAGE_PARAM } from "@shared";
 // notification email builds exactly the links the bell does.
 export {
   MESSAGE_PARAM,
+  discussionMessagePath,
+  discussionPath,
   eventDetailPath,
   messagePath,
   signupDetailPath,

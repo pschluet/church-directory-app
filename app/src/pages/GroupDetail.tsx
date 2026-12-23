@@ -131,6 +131,7 @@ import {
   messagePath,
   signupDetailPath,
   tabFromPathname,
+  discussionPath,
   threadPath,
   useMessageTarget,
   type FeedState,
@@ -1835,15 +1836,6 @@ function AuthorName({ post }: { post: GroupPostDto }) {
       {post.authorName}
     </Link>
   );
-}
-
-/** An event's or a sign-up's page, or a message's thread -- wherever replying to this post happens. */
-function discussionPath(groupId: string, post: Pick<GroupPostDto, "id" | "kind">): string {
-  return post.kind === "EVENT"
-    ? eventDetailPath(groupId, post.id)
-    : post.kind === "SIGNUP"
-      ? signupDetailPath(groupId, post.id)
-      : threadPath(groupId, post.id);
 }
 
 function ChatBubbleIcon({ className = "h-4 w-4" }: { className?: string }) {

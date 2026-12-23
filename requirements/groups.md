@@ -47,7 +47,8 @@ There are 3 types of groups:
 - Reacting to a message that has already been sent does nothing; reacting to a newer reply starts another session with the whole thread. Taking 👀 back doesn't stop a session. After a failed send, taking it back and adding it again retries.
 - A link to the session, or why it failed, appears in the thread for super admins only. It isn't a reply: it isn't counted, notified or emailed.
 - Authors and people tagged with @ are sent as "Person 1", "Person 2" and so on. Photos and files are not sent, only mentioned. Events, sign-ups and polls can't be sent.
-- The audit log records that something was sent, without the link or the thread.
+- The audit log records that something was sent and links to the message that was reacted to, without the session link or what the thread says. Any audit entry about a group post that hasn't been deleted links to it the same way; opening it still needs access to the group.
+- Claude is given a link to that message and asked to put it in the description of any pull request it opens.
 
 # Group Metadata
 Groups have the following associated with them, shown on the groups page:

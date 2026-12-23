@@ -2920,6 +2920,11 @@ export interface AuditTargetDto {
    * normal state here and not an error.
    */
   missing: boolean;
+  /**
+   * For a group post that is still there, the page in the app that shows it.
+   * Null for everything else. The page does its own access check.
+   */
+  path: string | null;
 }
 
 /**

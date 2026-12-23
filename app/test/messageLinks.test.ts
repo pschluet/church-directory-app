@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { messagePath } from "../src/lib/messageLinks";
+import { discussionMessagePath, messagePath } from "../src/lib/messageLinks";
 
 describe("messagePath", () => {
   it("links a message of its own to the feed", () => {
@@ -27,5 +27,20 @@ describe("messagePath", () => {
     expect(messagePath("g1", { id: "r1", parentPostId: "s1" }, "SIGNUP")).toBe(
       "/groups/g1/signups/s1?message=r1"
     );
+  });
+});
+
+describe("discussionMessagePath", () => {
+  const top = { id: "p1", parentPostId: null };
+
+  it("opens a top-level post on its own page", () => {
+    expect(discussionMessagePath("g1", { ...top, kind: "MESSAGE" })).toBe("/groups/g1/threads/p1");
+    expect(discussionMessagePath("g1", { ...top, kind: "EVENT" })).toBe("/groups/g1/events/p1");
+    expect(discussionMessagePath("g1", { ...top, kind: "SIGNUP" })).toBe("/groups/g1/signups/p1");
+  });
+
+  it("names a reply on the page it hangs off", () => {
+    const reply = { id: "r1", parentPostId: "e1", kind: "MESSAGE" } as const;
+    expect(discussionMessagePath("g1", reply, "EVENT")).toBe("/groups/g1/events/e1?message=r1");
   });
 });
