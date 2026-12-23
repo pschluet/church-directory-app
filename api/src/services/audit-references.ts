@@ -1,4 +1,5 @@
 import type { Queryable } from "../db";
+import { threadPath } from "../notification-links";
 import type { AuditEntityType, AuditReferenceDto } from "../types";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -51,6 +52,8 @@ interface ReferenceRow {
   id: string;
   type: AuditEntityType;
   label: string | null;
+  /** The group a message is in; null for everything else. */
+  group_id: string | null;
 }
 
 /**
@@ -76,7 +79,7 @@ const TYPE_RANK: Record<AuditEntityType, number> = {
  * routes/audit.ts already applies to the entity each row acted on.
  *
  * One statement over the whole page's id set, not one per entry: the cost is
- * bounded per page, not per row. Four tables and no more, because nothing
+ * bounded per page, not per row. These tables and no more, because nothing
  * recorded today carries a prayer request or special date id; the day
  * something does, it is one more `union all` branch.
  *
@@ -99,20 +102,26 @@ export async function resolveAuditReferences(
 
   const { rows } = await db.query<ReferenceRow>(
     `select p.id::text as id, 'person'::text as type,
-            nullif(trim(coalesce(p.first_name, '') || ' ' || coalesce(p.last_name, '')), '') as label
+            nullif(trim(coalesce(p.first_name, '') || ' ' || coalesce(p.last_name, '')), '') as label,
+            null::text as group_id
        from persons_resolved p where p.id = any($1::uuid[])
      union all
-     select f.id::text, 'family', f.name
+     select f.id::text, 'family', f.name, null
        from families f where f.id = any($1::uuid[])
      union all
-     select u.id::text, 'appUser', u.email::text
+     select u.id::text, 'appUser', u.email::text, null
        from app_users u where u.id = any($1::uuid[])
      union all
-     select o.id::text, 'organization', o.name
+     select o.id::text, 'organization', o.name, null
        from organizations o where o.id = any($1::uuid[])
      union all
-     select gr.id::text, 'group', gr.title
-       from groups gr where gr.id = any($1::uuid[])`,
+     select gr.id::text, 'group', gr.title, null
+       from groups gr where gr.id = any($1::uuid[])
+     union all
+     select gpo.id::text, 'groupPost', 'Message in ' || gr.title, gr.id::text
+       from group_posts gpo
+       join groups gr on gr.id = gpo.group_id
+      where gpo.id = any($1::uuid[])`,
     [ids]
   );
 
@@ -120,7 +129,11 @@ export async function resolveAuditReferences(
     if (!row.label) continue;
     const existing = map.get(row.id);
     if (existing && TYPE_RANK[existing.type] <= TYPE_RANK[row.type]) continue;
-    map.set(row.id, { label: row.label, type: row.type });
+    map.set(row.id, {
+      label: row.label,
+      type: row.type,
+      ...(row.group_id ? { href: threadPath(row.group_id, row.id) } : {}),
+    });
   }
 
   return map;

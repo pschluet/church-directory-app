@@ -172,7 +172,7 @@ export function buildFeedbackText(rows: GroupPostRow[], threadUrl: string): stri
 async function claim(
   db: Queryable,
   params: { groupId: string; postId: string; appUserId: string }
-): Promise<{ id: string; text: string } | null> {
+): Promise<{ id: string; rootPostId: string; text: string } | null> {
   return db.transaction(async (tx) => {
     const root = await one<{ id: string }>(
       tx,
@@ -225,6 +225,7 @@ async function claim(
     const siteUrl = process.env.SITE_URL ?? "";
     return {
       id: session!.id,
+      rootPostId: root.id,
       text: buildFeedbackText(rows, `${siteUrl}${threadPath(params.groupId, root.id)}`),
     };
   });
@@ -232,7 +233,8 @@ async function claim(
 
 /**
  * Sends the thread `postId` belongs to, if it is one that should be sent.
- * Answers with how it went, or null when there was nothing to do.
+ * Answers with how it went and the thread's opening message, or null when there
+ * was nothing to do. The message is null if it failed before finding the thread.
  *
  * Never throws: the reaction that led here is already saved and stands
  * whatever Claude says.
@@ -240,10 +242,12 @@ async function claim(
 export async function sendFeedbackThread(
   db: Queryable,
   params: { groupId: string; postId: string; appUserId: string }
-): Promise<"STARTED" | "FAILED" | null> {
+): Promise<{ outcome: "STARTED" | "FAILED"; rootPostId: string | null } | null> {
+  let rootPostId: string | null = null;
   try {
     const claimed = await claim(db, params);
     if (!claimed) return null;
+    rootPostId = claimed.rootPostId;
 
     // Outside the transaction, so a slow answer holds no lock on the thread.
     const result = await startClaudeRoutine(claimed.text);
@@ -254,15 +258,15 @@ export async function sendFeedbackThread(
           where id = $1`,
         [claimed.id, result.sessionId, result.sessionUrl]
       );
-      return "STARTED";
+      return { outcome: "STARTED", rootPostId };
     }
     await db.query(
       "update group_feedback_sessions set status = 'FAILED', error = $2 where id = $1",
       [claimed.id, result.reason]
     );
-    return "FAILED";
+    return { outcome: "FAILED", rootPostId };
   } catch (err) {
     console.error("Failed to send a feedback thread", params.postId, err);
-    return "FAILED";
+    return { outcome: "FAILED", rootPostId };
   }
 }

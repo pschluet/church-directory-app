@@ -278,16 +278,29 @@ describe.skipIf(!hasDb)("feedback channels", () => {
     expect(start).toHaveBeenCalledTimes(1);
   });
 
-  it("leaves the link and the thread out of the audit log", async () => {
+  it("links the audit log to the thread, and leaves out the session and the text", async () => {
     await enable();
-    await react(superAdmin, await post(member, "The map is blank"));
+    const root = await post(member, "The map is blank");
+    const reply = await post(member, "On my phone", { parentPostId: root });
+    await react(superAdmin, reply);
     const { rows } = await db().query<{ action: string; changes: unknown }>(
       "select action, changes from audit_log where action in ('group.setFeedbackChannel', 'group.sendFeedback') order by created_at"
     );
     expect(rows).toEqual([
       { action: "group.setFeedbackChannel", changes: { enabled: true } },
-      { action: "group.sendFeedback", changes: { outcome: "STARTED" } },
+      { action: "group.sendFeedback", changes: { outcome: "STARTED", messageId: root } },
     ]);
+
+    const { body } = await as(parishAdmin).call("GET", "/api/audit?action=group.sendFeedback");
+    expect(body.entries[0].references).toEqual({
+      [root]: {
+        label: "Message in App feedback",
+        type: "groupPost",
+        href: `/groups/${groupId}/threads/${root}`,
+      },
+    });
+    expect(JSON.stringify(body)).not.toContain("claude.ai");
+    expect(JSON.stringify(body)).not.toContain("The map is blank");
   });
 
   it("keeps the opening message and the newest replies of a thread that is too long", async () => {

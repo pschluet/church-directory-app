@@ -2929,8 +2929,10 @@ export interface AuditTargetDto {
  */
 export interface AuditReferenceDto {
   label: string;
-  /** Which table it was found in. The page uses this to decide whether to link. */
+  /** Which table it was found in. */
   type: AuditEntityType;
+  /** Where it can be opened. Only a group message has one: its id alone does not say which group. */
+  href?: string;
 }
 
 export interface AuditLogEntryDto {

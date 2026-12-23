@@ -44,6 +44,7 @@ There are 3 types of groups:
 **Feedback channels:** A super admin can make any group a feedback channel, from its settings. Nobody else sees the setting, including parish admins and the group's own admins.
 - In a feedback channel, a super admin reacting with 👀 to a message or reply sends the whole thread to Claude, which starts a Claude Code session that may open a pull request. Anyone else's 👀 is an ordinary reaction.
 - Only threads started after the group became a feedback channel can be sent. Turning it off and on again starts that over.
+- The audit log entry for a send links to the thread that was sent, and so does any pull request Claude opens from it.
 - Reacting to a message that has already been sent does nothing; reacting to a newer reply starts another session with the whole thread. Taking 👀 back doesn't stop a session. After a failed send, taking it back and adding it again retries.
 - A link to the session, or why it failed, appears in the thread for super admins only. It isn't a reply: it isn't counted, notified or emailed.
 - Authors and people tagged with @ are sent as "Person 1", "Person 2" and so on. Photos and files are not sent, only mentioned. Events, sign-ups and polls can't be sent.

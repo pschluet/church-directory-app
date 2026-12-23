@@ -210,6 +210,33 @@ describe("AuditLog", () => {
       expect(link).toHaveAttribute("href", "/people/person-1");
     });
 
+    it("links the message a feedback entry sent to Claude", async () => {
+      const messageId = "0b9a3f2e-4c1d-4e8f-9a7b-1c2d3e4f5a6b";
+      const href = `/groups/g1/threads/${messageId}`;
+      respondWith(() => ({
+        entries: [
+          entry({
+            action: "group.sendFeedback",
+            entityType: "group",
+            entityId: "g1",
+            target: { label: "App feedback", missing: false },
+            changes: { outcome: "STARTED", messageId },
+            references: {
+              [messageId]: { label: "Message in App feedback", type: "groupPost", href },
+            },
+          }),
+        ],
+        nextCursor: null,
+      }));
+      renderPage();
+      await expand();
+
+      expect(screen.getByRole("link", { name: "Message in App feedback" })).toHaveAttribute(
+        "href",
+        href
+      );
+    });
+
     /*
      * An account, a church, a prayer request and a special date have only a
      * list page -- a name linked to a list is a link that lies about where it

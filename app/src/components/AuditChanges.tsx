@@ -1,4 +1,5 @@
 import { createContext, useContext, useState } from "react";
+import { Link } from "react-router";
 import {
   roleLabel,
   userStatusLabel,
@@ -324,6 +325,7 @@ const FIELD_LABELS: Record<string, string> = {
   inheritPhoneFromPersonId: "Phone taken from",
   inheritAltPhoneFromPersonId: "Alternate phone taken from",
   inheritAddressFromPersonId: "Address taken from",
+  messageId: "Message",
   personId: "Person",
   personIds: "Order",
   familyId: "Family",
@@ -447,6 +449,13 @@ function Value({ value, field }: { value: unknown; field: string }) {
     }
     if (UUID_PATTERN.test(value)) {
       const reference = references[value.toLowerCase()];
+      if (reference?.href) {
+        return (
+          <Link to={reference.href} className="text-primary hover:text-accent">
+            {reference.label}
+          </Link>
+        );
+      }
       if (reference) return <span title={value}>{reference.label}</span>;
     }
     // Wrapped rather than truncated: a note or an address is worth reading, and

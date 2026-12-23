@@ -2146,15 +2146,19 @@ routes.put("/:id/posts/:postId/reactions/:emoji", (c) =>
     // cannot send a thread twice.
     const caller = c.get("caller");
     if (added.length > 0 && caller.isSuperAdmin && isFeedbackEmoji(emoji)) {
-      const outcome = await sendFeedbackThread(db, { groupId, postId, appUserId });
-      if (outcome) {
-        // Parish administrators read the audit log: say that it was sent, and
-        // nothing about the session or the thread.
+      const sent = await sendFeedbackThread(db, { groupId, postId, appUserId });
+      if (sent) {
+        // Parish administrators read the audit log: say what was sent
+        // by its id, which the log links to, and nothing about the session or
+        // what the thread says.
         await audit(db, caller, {
           action: "group.sendFeedback",
           entityType: "group",
           entityId: groupId,
-          changes: { outcome },
+          changes: {
+            outcome: sent.outcome,
+            ...(sent.rootPostId ? { messageId: sent.rootPostId } : {}),
+          },
         });
       }
     }
