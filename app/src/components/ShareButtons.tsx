@@ -58,7 +58,10 @@ const FLYER_ICON =
  * the app's toast, since there is no label left to change.
  *
  * Small, for the foot of an event or sign-up card, they are plain grey icons
- * side by side, so the card's own content comes first. Large, for the share
+ * side by side, so the card's own content comes first. They go in a wrapping flex
+ * row after something with `grow-[9999]`: that takes the spare width while they
+ * share a line, keeping them together at the right, and on a line of their own
+ * they spread evenly across it. Large, for the share
  * section of its page, they are light-gold circles spread across the width.
  */
 export function ShareButtons({ share, size = "sm" }: { share: ShareControls; size?: "sm" | "lg" }) {
@@ -75,8 +78,8 @@ export function ShareButtons({ share, size = "sm" }: { share: ShareControls; siz
     { label: "PDF flyer", icon: FLYER_ICON, onClick: share.printFlyer },
   ];
   return (
-    <div className={large ? "w-full" : "ml-auto w-33"}>
-      <div className={`flex flex-nowrap items-center ${large ? "mt-1 justify-evenly" : ""}`}>
+    <div className={large ? "w-full" : "grow basis-33"}>
+      <div className={`flex flex-nowrap items-center justify-evenly ${large ? "mt-1" : ""}`}>
         {buttons.map((b) => (
           <button
             key={b.label}

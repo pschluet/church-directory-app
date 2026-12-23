@@ -1695,7 +1695,7 @@ export function SignupBlock({
 
       {!page && (
         <div className="flex flex-wrap items-center justify-between gap-x-3 border-t border-line py-1 pr-2 pl-4">
-          <span className="text-sm text-ink-muted">
+          <span className="grow-[9999] text-sm text-ink-muted">
             {count === 0 ? "Nobody yet" : `${count} ${count === 1 ? "sign-up" : "sign-ups"}`}
             {signup.publicEnabled && " · Public"}
           </span>
