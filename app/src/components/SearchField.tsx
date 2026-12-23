@@ -1,5 +1,6 @@
 import { useRef } from "react";
-import { inputClass } from "./ui";
+import type { RefObject } from "react";
+import { inputClass, useMinWidth } from "./ui";
 
 /**
  * The search box in the directory heading.
@@ -16,6 +17,8 @@ export function SearchField({
   onChange,
   label = "Search the directory",
   placeholder = "Search name, phone, address, saint…",
+  phonePlaceholder = placeholder,
+  inputRef: givenRef,
 }: {
   value: string;
   onChange: (next: string) => void;
@@ -26,8 +29,14 @@ export function SearchField({
    */
   label?: string;
   placeholder?: string;
+  /** A shorter one for a phone, where the box shares its row with a button. */
+  phonePlaceholder?: string;
+  /** For a page that moves focus here itself -- see `searchAction`. */
+  inputRef?: RefObject<HTMLInputElement | null>;
 }) {
-  const inputRef = useRef<HTMLInputElement>(null);
+  const ownRef = useRef<HTMLInputElement>(null);
+  const inputRef = givenRef ?? ownRef;
+  const wide = useMinWidth("(min-width: 48rem)");
 
   return (
     <form
@@ -50,14 +59,14 @@ export function SearchField({
           inputMode="search"
           autoComplete="off"
           aria-label={label}
-          placeholder={placeholder}
+          placeholder={wide ? placeholder : phonePlaceholder}
           value={value}
           onChange={(event) => onChange(event.target.value)}
           /*
            * WebKit's own clear button is suppressed so there is exactly one "x"
            * on screen: ours, which is the only one the other browsers get.
            */
-          className={`${inputClass} tap-target pl-9 pr-10 [&::-webkit-search-cancel-button]:appearance-none`}
+          className={`${inputClass} tap-target pl-9 ${wide || value !== "" ? "pr-10" : "pr-3"} [&::-webkit-search-cancel-button]:appearance-none`}
         />
         {value !== "" && (
           <button

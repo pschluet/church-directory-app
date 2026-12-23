@@ -234,6 +234,7 @@ export function Settings() {
             ? "Choose what the directory tells you about, and which map it opens."
             : "Choose what the directory tells you about."
         }
+        phone={{}}
       />
 
       {message && <ErrorNotice message={message} />}

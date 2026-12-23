@@ -1,14 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { Route, Routes } from "react-router";
 import userEvent from "@testing-library/user-event";
 import type { GroupSummaryDto, MeDto } from "@shared";
 import { Groups } from "../src/pages/Groups";
 import { Toaster } from "../src/components/ui";
-import { renderWithProviders } from "./utils";
+import { SlotHost, renderWithProviders, scrollPageTo } from "./utils";
 
 const apiMock = vi.fn();
 const adminState = { isAdmin: false };
+const meState = { personId: "person-me" as string | null };
 
 vi.mock("../src/lib/api", async () => {
   const actual = await vi.importActual<typeof import("../src/lib/api")>("../src/lib/api");
@@ -17,7 +18,7 @@ vi.mock("../src/lib/api", async () => {
 
 vi.mock("../src/context/MeContext", () => ({
   useMe: () => ({
-    me: { appUser: { personId: "person-me" } } as unknown as MeDto,
+    me: { appUser: { personId: meState.personId } } as unknown as MeDto,
     isAdmin: adminState.isAdmin,
     organizationId: "org-1",
   }),
@@ -44,6 +45,8 @@ function group(overrides: Partial<GroupSummaryDto>): GroupSummaryDto {
 describe("Groups", () => {
   beforeEach(() => {
     adminState.isAdmin = false;
+    meState.personId = "person-me";
+    scrollPageTo(0);
     apiMock.mockReset();
     apiMock.mockImplementation((path: string) => {
       if (path === "/groups")
@@ -54,6 +57,40 @@ describe("Groups", () => {
           ],
         });
       return Promise.resolve({ reports: [] });
+    });
+  });
+
+  describe("once the phone's page is scrolled", () => {
+    const row = () => within(screen.getByTestId("collapsed-actions"));
+    const show = async () => {
+      renderWithProviders(
+        <SlotHost>
+          <Groups />
+        </SlotHost>
+      );
+      await screen.findByText("Youth Group");
+      scrollPageTo(200);
+    };
+
+    it("searches and starts a group from the top row", async () => {
+      await show();
+      expect(row().getAllByRole("button")).toHaveLength(2);
+      await userEvent.click(row().getByRole("button", { name: "Start a group" }));
+      expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    });
+
+    it("goes back to the top and into the search box", async () => {
+      const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+      await show();
+      await userEvent.click(row().getByRole("button", { name: "Search" }));
+      expect(scrollTo).toHaveBeenCalledWith(0, 0);
+      expect(screen.getByRole("searchbox", { name: "Search groups" })).toHaveFocus();
+    });
+
+    it("offers no more there than the page itself does", async () => {
+      meState.personId = null;
+      await show();
+      expect(row().getAllByRole("button")).toEqual([row().getByRole("button", { name: "Search" })]);
     });
   });
 

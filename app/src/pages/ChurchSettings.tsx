@@ -14,6 +14,8 @@ import { qk } from "../lib/queryKeys";
 import { useMe } from "../context/MeContext";
 import { AddressAutocomplete } from "../components/AddressAutocomplete";
 import { EnvelopeIcon } from "../components/FriendsListBadge";
+import { PlusIcon } from "../components/navIcons";
+import { ICON } from "../components/PhoneHeading";
 import {
   Badge,
   Button,
@@ -23,6 +25,7 @@ import {
   PageHeading,
   Select,
   Spinner,
+  useMinWidth,
   inputClass,
 } from "../components/ui";
 
@@ -52,6 +55,14 @@ export function ChurchSettings() {
   const queryClient = useQueryClient();
   const [adding, setAdding] = useState(false);
   const churchName = me?.organization?.name ?? null;
+  const wide = useMinWidth("(min-width: 48rem)");
+  const churchPicker = {
+    "aria-label": "Church",
+    value: organizationId ?? "",
+    placeholder: "Choose a church…",
+    onChange: (value: string) => void switchOrganization(value),
+    options: (me?.availableOrganizations ?? []).map((org) => ({ value: org.id, label: org.name })),
+  };
 
   return (
     <>
@@ -64,21 +75,39 @@ export function ChurchSettings() {
               ? `Settings for ${churchName}.`
               : undefined
         }
+        phone={{
+          controls: isSuperAdmin && me && (
+            <>
+              <Select {...churchPicker} className="flex-[999_1_9rem] [&>button]:min-h-11" />
+              <Button
+                aria-label="Add a church"
+                className="flex-auto px-3.5"
+                onClick={() => setAdding(true)}
+              >
+                <PlusIcon />
+                Add
+              </Button>
+            </>
+          ),
+          collapsedSubtitle: churchName,
+          collapsedActions: isSuperAdmin
+            ? [
+                {
+                  label: "Add a church",
+                  icon: <PlusIcon className={ICON} />,
+                  tone: "solid",
+                  onSelect: () => setAdding(true),
+                },
+              ]
+            : [],
+        }}
       />
 
-      {isSuperAdmin && me && (
-        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end">
-          <Field label="Church" className="min-w-0 sm:flex-1">
-            <Select
-              aria-label="Church"
-              value={organizationId ?? ""}
-              placeholder="Choose a church…"
-              onChange={(value) => void switchOrganization(value)}
-              options={me.availableOrganizations.map((org) => ({
-                value: org.id,
-                label: org.name,
-              }))}
-            />
+      {/* On a phone these two are in the heading. */}
+      {wide && isSuperAdmin && me && (
+        <div className="mb-4 flex items-end gap-3">
+          <Field label="Church" className="min-w-0 flex-1">
+            <Select {...churchPicker} />
           </Field>
           <Button className="shrink-0" onClick={() => setAdding(true)}>
             Add a church

@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FamilySummaryDto } from "@shared";
@@ -11,6 +11,8 @@ import { FamilyPicker, type PickedFamily } from "../components/FamilyPicker";
 import { Highlight } from "../components/Highlight";
 import { Link } from "../components/nav";
 import { SearchField } from "../components/SearchField";
+import { JoinIcon, PlusIcon } from "../components/navIcons";
+import { ICON, searchAction } from "../components/PhoneHeading";
 import {
   Badge,
   Button,
@@ -44,6 +46,7 @@ export function Families() {
   const query = params.get("q") ?? "";
   const [creating, setCreating] = useState(false);
   const [joining, setJoining] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
 
   // The organization is in the key, so a super admin switching parish is
   // looking at a different set of families without anything having to say so.
@@ -116,37 +119,91 @@ export function Families() {
     return null;
   }
 
+  // Both need a directory record of the caller's own -- without one there is
+  // nothing to move into a family. An administrator can still set one up.
+  const canJoin = Boolean(myPersonId);
+  const canCreate = isAdmin || canJoin;
+  const count = loading
+    ? undefined
+    : searching
+      ? `${shown.length} of ${families.length} ${families.length === 1 ? "family" : "families"}`
+      : `${families.length} ${families.length === 1 ? "family" : "families"}`;
+  const searchField = (
+    <SearchField
+      value={query}
+      onChange={setQuery}
+      inputRef={searchRef}
+      label="Search families"
+      placeholder="Search by family name…"
+    />
+  );
+
   return (
     <>
       <PageHeading
         title="Families"
-        subtitle={
-          loading
-            ? undefined
-            : searching
-              ? `${shown.length} of ${families.length} ${families.length === 1 ? "family" : "families"}`
-              : `${families.length} ${families.length === 1 ? "family" : "families"}`
-        }
+        subtitle={count}
         actions={
-          <div className="flex w-full flex-col gap-3 md:w-auto md:flex-row md:items-center">
-            <SearchField
-              value={query}
-              onChange={setQuery}
-              label="Search families"
-              placeholder="Search by family name…"
-            />
-            {/* Both need a directory record of the caller's own -- there is
-                nothing to move into a family. */}
-            {myPersonId && (
+          <div className="flex items-center gap-3">
+            {searchField}
+            {canJoin && (
               <Button variant="secondary" onClick={() => setJoining(true)}>
                 Join a family
               </Button>
             )}
-            {(isAdmin || myPersonId) && (
-              <Button onClick={() => setCreating(true)}>Create a family</Button>
-            )}
+            {canCreate && <Button onClick={() => setCreating(true)}>Create a family</Button>}
           </div>
         }
+        phone={{
+          controls: (
+            <>
+              <div className="w-full">{searchField}</div>
+              {canJoin && (
+                <Button
+                  variant="secondary"
+                  className="min-w-fit flex-1 whitespace-nowrap px-2"
+                  onClick={() => setJoining(true)}
+                >
+                  <JoinIcon />
+                  Join a family
+                </Button>
+              )}
+              {canCreate && (
+                <Button
+                  className="min-w-fit flex-1 whitespace-nowrap px-2"
+                  onClick={() => setCreating(true)}
+                >
+                  <PlusIcon />
+                  Create a family
+                </Button>
+              )}
+            </>
+          ),
+          collapsedSubtitle: count,
+          collapsedActions: [
+            searchAction(searchRef),
+            ...(canJoin
+              ? [
+                  {
+                    label: "Join a family",
+                    icon: <JoinIcon className={ICON} />,
+                    tone: "clear" as const,
+                    onSelect: () => setJoining(true),
+                  },
+                ]
+              : []),
+            ...(canCreate
+              ? [
+                  {
+                    label: "Create a family",
+                    icon: <PlusIcon className={ICON} />,
+                    tone: "solid" as const,
+                    onSelect: () => setCreating(true),
+                  },
+                ]
+              : []),
+          ],
+        }}
       />
 
       {/* The count above is a plain <p> nothing re-reads; this announces it. */}

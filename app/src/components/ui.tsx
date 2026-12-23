@@ -1,6 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
+import { PhoneHeading } from "./PhoneHeading";
+import type { PhoneHeadingOptions } from "./PhoneHeading";
 import { tabBarClearance } from "./useFillViewport";
 
 /**
@@ -136,6 +138,13 @@ export function PageHeading({
    * have had. Every other page keeps the generous default.
    */
   tight = false,
+  /**
+   * Opts the page in to the phone's own heading (see PhoneHeading): the title in
+   * the row with the chevron and the bell, collapsing into it on scroll. Below
+   * `md` this decides the controls and filters in place of `actions`, `filters`
+   * and `titleAction`, which go on describing the layout from `md` up.
+   */
+  phone,
 }: {
   title: string;
   subtitle?: ReactNode;
@@ -145,7 +154,20 @@ export function PageHeading({
   titleAdornment?: ReactNode;
   compactActions?: boolean;
   tight?: boolean;
+  phone?: PhoneHeadingOptions;
 }) {
+  const wide = useMinWidth("(min-width: 48rem)");
+  if (phone && !wide) {
+    return (
+      <PhoneHeading
+        title={title}
+        titleAdornment={titleAdornment}
+        subtitle={phone.subtitle ?? subtitle}
+        options={phone}
+      />
+    );
+  }
+
   // Anything sharing the heading's row needs a second column to sit in.
   const besideTitle = compactActions || titleAction !== undefined;
 

@@ -5,11 +5,21 @@ import type { SpecialDateOccurrenceDto, UpcomingDatesDto } from "@shared";
 import { api } from "../lib/api";
 import { qk } from "../lib/queryKeys";
 import { useMe } from "../context/MeContext";
+import { DayInView } from "../components/DayInView";
 import { MonthCalendar } from "../components/MonthCalendar";
 import { SpecialDateList } from "../components/SpecialDateList";
 import { PrintSpecialDatesModal } from "../components/PrintSpecialDatesModal";
-import { Button, ErrorNotice, PageHeading, Spinner, inputClass } from "../components/ui";
-import { formatDayLabel, todayIso } from "../lib/format";
+import { CalendarIcon, ListIcon, PrintIcon } from "../components/navIcons";
+import { ICON } from "../components/PhoneHeading";
+import {
+  Button,
+  ErrorNotice,
+  PageHeading,
+  Spinner,
+  useMinWidth,
+  inputClass,
+} from "../components/ui";
+import { formatDayLabel, formatMonthDay, parseIsoDate, todayIso } from "../lib/format";
 
 /**
  * "Upcoming special dates."
@@ -96,6 +106,7 @@ export function UpcomingDates() {
   const { me, organizationId } = useMe();
   const [params, setParams] = useSearchParams();
   const [printing, setPrinting] = useState(false);
+  const wide = useMinWidth("(min-width: 48rem)");
 
   const view = readView(params);
   const days = readDays(params);
@@ -203,6 +214,13 @@ export function UpcomingDates() {
   const error =
     (view === "list" ? upcomingQuery.error?.message : calendarQuery.error?.message) ?? null;
 
+  const canPrint = Boolean(upcoming) && !loading;
+  // No weekdays, so that it fits beside the bell on a phone.
+  const shortRange =
+    view === "list" && upcoming
+      ? `${formatIsoMonthDay(upcoming.start)} to ${formatIsoMonthDay(upcoming.end)}`
+      : undefined;
+
   const selectedDay = calendar?.days.find((day) => day.date === selectedDate);
 
   return (
@@ -220,7 +238,7 @@ export function UpcomingDates() {
               <Button
                 variant="secondary"
                 onClick={() => setPrinting(true)}
-                disabled={!upcoming || loading}
+                disabled={!canPrint}
                 className="mr-auto"
               >
                 <svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5 fill-current">
@@ -229,27 +247,58 @@ export function UpcomingDates() {
                 Print
               </Button>
             )}
-            <div
-              role="group"
-              aria-label="View"
-              className="inline-flex overflow-hidden rounded-md border border-primary"
-            >
-              {(["list", "calendar"] as const).map((option) => (
-                <button
-                  key={option}
-                  type="button"
-                  aria-pressed={view === option}
-                  onClick={() => chooseView(option)}
-                  className={`tap-target px-4 py-2 font-bold capitalize transition ${
-                    view === option ? "bg-primary text-white" : "text-primary hover:bg-primary/10"
-                  }`}
-                >
-                  {option}
-                </button>
-              ))}
-            </div>
+            <ViewSwitch view={view} onChange={chooseView} />
           </>
         }
+        phone={{
+          subtitle: shortRange,
+          controls: (
+            <>
+              <ViewSwitch view={view} onChange={chooseView} fill />
+              {view === "list" && (
+                <Button
+                  variant="secondary"
+                  className="px-3.5"
+                  onClick={() => setPrinting(true)}
+                  disabled={!canPrint}
+                >
+                  <PrintIcon />
+                  Print
+                </Button>
+              )}
+            </>
+          ),
+          filters: view === "list" && <RangePicker days={days} onChange={writeDays} />,
+          collapsedSubtitle: view === "list" && (
+            <DayInView days={upcoming} label={dayWithoutYear} fallback={shortRange} />
+          ),
+          collapsedActions: [
+            view === "list"
+              ? {
+                  label: "Show calendar",
+                  icon: <CalendarIcon className={ICON} />,
+                  tone: "plain",
+                  onSelect: () => chooseView("calendar"),
+                }
+              : {
+                  label: "Show list",
+                  icon: <ListIcon className={ICON} />,
+                  tone: "plain",
+                  onSelect: () => chooseView("list"),
+                },
+            ...(view === "list"
+              ? [
+                  {
+                    label: "Print",
+                    icon: <PrintIcon className={ICON} />,
+                    tone: "clear" as const,
+                    onSelect: () => setPrinting(true),
+                    disabled: !canPrint,
+                  },
+                ]
+              : []),
+          ],
+        }}
       />
 
       {error && <ErrorNotice message={error} />}
@@ -265,46 +314,12 @@ export function UpcomingDates() {
 
       {view === "list" ? (
         <>
-          <div className="mb-6 flex flex-wrap items-end gap-3">
-            <div
-              role="group"
-              aria-label="Range"
-              className="inline-flex overflow-hidden rounded-md border border-line"
-            >
-              {RANGE_PRESETS.map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  aria-pressed={days === preset}
-                  onClick={() => writeDays(preset)}
-                  className={`tap-target px-3 py-2 font-bold transition ${
-                    days === preset
-                      ? "bg-primary/10 text-primary"
-                      : "text-ink-muted hover:text-primary"
-                  }`}
-                >
-                  {preset} days
-                </button>
-              ))}
+          {/* On a phone this is in the heading. */}
+          {wide && (
+            <div className="mb-6">
+              <RangePicker days={days} onChange={writeDays} />
             </div>
-
-            <label className="flex items-center gap-2 text-sm text-ink-muted">
-              <span className="font-bold">or</span>
-              <input
-                className={`${inputClass} w-24`}
-                type="number"
-                min={1}
-                max={MAX_DAYS}
-                aria-label="Number of days"
-                value={days}
-                onChange={(event) => {
-                  const next = Number(event.target.value);
-                  if (Number.isFinite(next)) writeDays(next, { replace: true });
-                }}
-              />
-              <span>days</span>
-            </label>
-          </div>
+          )}
 
           {loading ? (
             <Spinner label="Loading dates" />
@@ -332,5 +347,104 @@ export function UpcomingDates() {
         </div>
       )}
     </>
+  );
+}
+
+/** The list's own heading for a day, less the year, which the small title has no room for. */
+function dayWithoutYear(iso: string): string {
+  return parseIsoDate(iso).toLocaleDateString(undefined, {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  });
+}
+
+/** "December 23", for an ISO day whose year goes without saying. */
+function formatIsoMonthDay(iso: string): string {
+  const date = parseIsoDate(iso);
+  return formatMonthDay(date.getMonth() + 1, date.getDate());
+}
+
+function ViewSwitch({
+  view,
+  onChange,
+  fill = false,
+}: {
+  view: View;
+  onChange: (next: View) => void;
+  /** Takes the rest of its row, half to each side: the phone's. */
+  fill?: boolean;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="View"
+      className={`overflow-hidden rounded-md border border-primary ${
+        fill ? "flex h-11 flex-1" : "inline-flex"
+      }`}
+    >
+      {(["list", "calendar"] as const).map((option) => (
+        <button
+          key={option}
+          type="button"
+          aria-pressed={view === option}
+          onClick={() => onChange(option)}
+          className={`font-bold capitalize transition ${
+            fill ? "flex-1 px-2" : "tap-target px-4 py-2"
+          } ${view === option ? "bg-primary text-white" : "text-primary hover:bg-primary/10"}`}
+        >
+          {option}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function RangePicker({
+  days,
+  onChange,
+}: {
+  days: number;
+  onChange: (next: number, options?: { replace?: boolean }) => void;
+}) {
+  return (
+    <div className="flex items-center gap-2 md:flex-wrap md:items-end md:gap-3">
+      <div
+        role="group"
+        aria-label="Range"
+        className="flex min-w-0 flex-1 overflow-hidden rounded-md border border-line md:inline-flex md:flex-none"
+      >
+        {RANGE_PRESETS.map((preset) => (
+          <button
+            key={preset}
+            type="button"
+            aria-pressed={days === preset}
+            onClick={() => onChange(preset)}
+            className={`tap-target px-3 py-2 font-bold transition max-md:min-h-[2.625rem] max-md:flex-1 max-md:whitespace-nowrap max-md:px-0 max-md:text-[0.9375rem] max-[22rem]:text-[0.8125rem] ${
+              days === preset ? "bg-primary/10 text-primary" : "text-ink-muted hover:text-primary"
+            }`}
+          >
+            {preset} days
+          </button>
+        ))}
+      </div>
+
+      <label className="flex items-center gap-2 text-sm text-ink-muted">
+        <span className="md:font-bold">or</span>
+        <input
+          className={`${inputClass} w-24 max-md:h-11 max-md:w-12 max-md:px-2`}
+          type="number"
+          min={1}
+          max={MAX_DAYS}
+          aria-label="Number of days"
+          value={days}
+          onChange={(event) => {
+            const next = Number(event.target.value);
+            if (Number.isFinite(next)) onChange(next, { replace: true });
+          }}
+        />
+        <span>days</span>
+      </label>
+    </div>
   );
 }

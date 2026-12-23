@@ -92,7 +92,7 @@ export function MapView() {
   if (!maps) {
     return (
       <>
-        <PageHeading title="Map View" />
+        <PageHeading title="Map View" phone={{}} />
         <EmptyState title="The map is not available here">
           This deployment has no Google Maps key, so there is nothing to draw with. Everything else
           in the directory works as usual.
@@ -106,7 +106,7 @@ export function MapView() {
   if (!view) {
     return (
       <>
-        <PageHeading title="Map View" />
+        <PageHeading title="Map View" phone={{}} />
         <EmptyState title="Nobody is on the map yet">
           {isAdmin
             ? "No address in the parish has been placed, and the church has no address saved either — so there is nowhere to centre the map. Add the church address and check that people's addresses are complete."
@@ -116,13 +116,14 @@ export function MapView() {
     );
   }
 
+  const count = `${data.locations.length} ${data.locations.length === 1 ? "address" : "addresses"}`;
+
   return (
     <>
       <PageHeading
         title="Map View"
-        subtitle={`${data.locations.length} ${
-          data.locations.length === 1 ? "address" : "addresses"
-        } in the parish`}
+        subtitle={`${count} in the parish`}
+        phone={{ collapsedSubtitle: count }}
       />
 
       {/*

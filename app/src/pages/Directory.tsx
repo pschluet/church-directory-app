@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { searchTerms, type PersonSummaryDto } from "@shared";
@@ -8,6 +8,8 @@ import { useMe } from "../context/MeContext";
 import { Link } from "../components/nav";
 import { PersonCard } from "../components/PersonCard";
 import { SearchField } from "../components/SearchField";
+import { PinIcon } from "../components/navIcons";
+import { ICON, searchAction } from "../components/PhoneHeading";
 import { Button, EmptyState, ErrorNotice, PageHeading, Spinner } from "../components/ui";
 
 interface Cursor {
@@ -59,6 +61,7 @@ export function Directory() {
   // What the box shows, which has to keep up with typing. `query` is what has
   // been committed to the URL, and is what the results on screen correspond to.
   const [input, setInput] = useState(query);
+  const searchRef = useRef<HTMLInputElement>(null);
 
   /*
    * Merged into whatever is already in the query string rather than replacing
@@ -196,7 +199,7 @@ export function Directory() {
 
   const browseError = browse.error ? browse.error.message : null;
 
-  const subtitle = useMemo(() => {
+  const count = useMemo(() => {
     if (searching) {
       if (searchLoading || results === null) return undefined;
       return `${results.length} ${results.length === 1 ? "match" : "matches"}`;
@@ -204,17 +207,17 @@ export function Directory() {
     if (browse.isPending) return undefined;
     // The whole directory, not just the pages scrolled into so far. Falls back
     // to what is loaded only if the server sent no total.
-    const count = total ?? people.length;
+    const number = total ?? people.length;
     // Names what is being counted, so a number shrinking under the filter is
     // never left unexplained.
     const noun = accountHoldersOnly
-      ? count === 1
+      ? number === 1
         ? "account holder"
         : "account holders"
-      : count === 1
+      : number === 1
         ? "person"
         : "people";
-    return `${count} ${noun}, by last name`;
+    return `${number} ${noun}`;
   }, [
     searching,
     searchLoading,
@@ -224,13 +227,35 @@ export function Directory() {
     people.length,
     accountHoldersOnly,
   ]);
+  const subtitle = count && !searching ? `${count}, by last name` : count;
+
+  const searchField = (
+    <SearchField
+      value={input}
+      onChange={setInput}
+      inputRef={searchRef}
+      phonePlaceholder="Name, phone, saint…"
+    />
+  );
+  const accountHoldersFilter = (
+    // The tap target is taller than the words, so on a phone it gives some back.
+    <label className="tap-target inline-flex items-center gap-2 text-sm max-md:-mb-3 max-md:-mt-1.5">
+      <input
+        type="checkbox"
+        className="h-4 w-4 accent-primary"
+        checked={accountHoldersOnly}
+        onChange={(event) => toggleAccountHoldersOnly(event.target.checked)}
+      />
+      <span className="whitespace-nowrap text-ink-muted">Show account holders only</span>
+    </label>
+  );
 
   return (
     <>
       <PageHeading
         title="Directory"
         subtitle={subtitle}
-        actions={<SearchField value={input} onChange={setInput} />}
+        actions={searchField}
         /*
           Not `actions` and not `filters`. Not `filters`, because a link to
           another page does not narrow this list, which is what that row is for;
@@ -241,17 +266,30 @@ export function Directory() {
           that would bounce you home.
         */
         titleAction={mapViewEnabled ? <MapViewLink /> : undefined}
-        filters={
-          <label className="tap-target inline-flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              className="h-4 w-4 accent-primary"
-              checked={accountHoldersOnly}
-              onChange={(event) => toggleAccountHoldersOnly(event.target.checked)}
-            />
-            <span className="whitespace-nowrap text-ink-muted">Show account holders only</span>
-          </label>
-        }
+        filters={accountHoldersFilter}
+        phone={{
+          controls: (
+            <>
+              <div className="min-w-0 flex-[999_1_9rem]">{searchField}</div>
+              {mapViewEnabled && <MapViewLink className="flex-auto px-3.5" />}
+            </>
+          ),
+          filters: accountHoldersFilter,
+          collapsedSubtitle: count,
+          collapsedActions: [
+            searchAction(searchRef),
+            ...(mapViewEnabled
+              ? [
+                  {
+                    label: "Map View",
+                    icon: <PinIcon className={ICON} />,
+                    tone: "clear" as const,
+                    to: "/map",
+                  },
+                ]
+              : []),
+          ],
+        }}
       />
 
       {/*
@@ -362,11 +400,11 @@ export function Directory() {
  * text." A secondary button, so it reads as the alternative view of this page
  * rather than as the thing to do next. Inline SVG, like every icon here.
  */
-function MapViewLink() {
+function MapViewLink({ className = "px-4" }: { className?: string }) {
   return (
     <Link
       to="/map"
-      className="tap-target inline-flex items-center justify-center gap-2 rounded-md border border-primary px-4 py-2 font-bold text-primary transition hover:border-accent hover:text-accent"
+      className={`tap-target inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md border border-primary py-2 font-bold text-primary transition hover:border-accent hover:text-accent ${className}`}
     >
       <svg
         viewBox="0 0 24 24"

@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
@@ -22,11 +22,12 @@ import {
   parseIsoDate,
 } from "../lib/format";
 import { AuditChanges } from "../components/AuditChanges";
-import { GlassPane } from "../components/GlassPane";
-import { HeaderSlot } from "../components/HeaderSlot";
+import { DayInView } from "../components/DayInView";
 import { useInfiniteScroll } from "../components/useInfiniteScroll";
 import { LookupPicker } from "../components/LookupPicker";
 import { Link } from "../components/nav";
+import { FilterIcon } from "../components/navIcons";
+import { ICON } from "../components/PhoneHeading";
 import {
   Badge,
   Button,
@@ -200,6 +201,16 @@ export function AuditLog() {
         entries.length === 1 ? "entry" : "entries"
       }, newest first`;
 
+  const chips = activeCount > 0 && (
+    <ActiveChips
+      filters={filters}
+      actors={selectedActors}
+      onRemove={toggleValue}
+      onClearDates={clearDates}
+      onClearAll={clearFilters}
+    />
+  );
+
   return (
     <>
       <PageHeading
@@ -212,17 +223,28 @@ export function AuditLog() {
               {activeCount > 0 && <Badge tone="primary">{activeCount}</Badge>}
             </Button>
 
-            {activeCount > 0 && (
-              <ActiveChips
-                filters={filters}
-                actors={selectedActors}
-                onRemove={toggleValue}
-                onClearDates={clearDates}
-                onClearAll={clearFilters}
-              />
-            )}
+            {chips}
           </div>
         }
+        phone={{
+          controls: (
+            <Button variant="secondary" className="px-3.5" onClick={() => setSheetOpen(true)}>
+              <FilterIcon />
+              Filters
+              {activeCount > 0 && <Badge tone="primary">{activeCount}</Badge>}
+            </Button>
+          ),
+          filters: chips,
+          collapsedSubtitle: <DayInView days={days} label={dayLabel} fallback={subtitle} />,
+          collapsedActions: [
+            {
+              label: "Filters",
+              icon: <FilterIcon className={ICON} />,
+              tone: "clear",
+              onSelect: () => setSheetOpen(true),
+            },
+          ],
+        }}
       />
 
       {sheetOpen && (
@@ -261,7 +283,6 @@ export function AuditLog() {
         )
       ) : (
         <>
-          <DayPill days={days} />
           <EntryList days={days} now={now} isSuperAdmin={isSuperAdmin} />
 
           {/*
@@ -708,73 +729,6 @@ function dayLabel(key: string): string {
   return formatRelativeDay(key) ?? formatDayLabel(key);
 }
 
-/**
- * The day being read, in the phone's top row between the back button and the
- * bell, once its own heading has scrolled up under the header.
- *
- * It is the last day whose section has started above the bottom of the header --
- * the sections run in order down the page, so the first one that starts below it
- * ends the search. Not "the one still on screen": there is a gap between one
- * day's section and the next, and while the header's edge crosses it no section
- * contains it, so the pill went away and came back (with its pop-in) every time
- * the list moved on a day. Once a day has started, the pill stays, and only its
- * name changes. Before any heading has gone under the header there is nothing to
- * say: the headings are on screen.
- *
- * Measured on scroll, one frame at a time, from the same `--app-header-height`
- * AppShell publishes. The pill is only a name for what is already in the list,
- * so a screen reader is left to the headings.
- */
-function DayPill({ days }: { days: Day[] }) {
-  const [current, setCurrent] = useState<string | null>(null);
-
-  useEffect(() => {
-    let frame = 0;
-    const update = () => {
-      frame = 0;
-      const headerBottom =
-        parseFloat(
-          getComputedStyle(document.documentElement).getPropertyValue("--app-header-height")
-        ) || 0;
-      let found: string | null = null;
-      for (const section of document.querySelectorAll<HTMLElement>("[data-audit-day]")) {
-        const box = section.getBoundingClientRect();
-        if (box.top > headerBottom) break;
-        found = section.dataset.auditDay ?? null;
-      }
-      setCurrent(found);
-    };
-    const schedule = () => {
-      if (!frame) frame = requestAnimationFrame(update);
-    };
-    update();
-    window.addEventListener("scroll", schedule, { passive: true });
-    window.addEventListener("resize", schedule);
-    return () => {
-      if (frame) cancelAnimationFrame(frame);
-      window.removeEventListener("scroll", schedule);
-      window.removeEventListener("resize", schedule);
-    };
-  }, [days]);
-
-  if (!current) return null;
-  return (
-    <HeaderSlot>
-      <div
-        aria-hidden="true"
-        data-testid="day-pill"
-        className="glass-in pointer-events-none relative isolate flex h-11 w-full min-w-0 items-center justify-center rounded-full px-4"
-      >
-        <GlassPane />
-        {/* Keyed, so a new day's name fades in rather than just changing. */}
-        <span key={current} className="section-label truncate text-sm font-bold text-ink">
-          {dayLabel(current)}
-        </span>
-      </div>
-    </HeaderSlot>
-  );
-}
-
 function localDayKey(iso: string): string {
   const date = new Date(iso);
   return [
@@ -802,7 +756,7 @@ const EntryList = memo(function EntryList({
   return (
     <div className="space-y-6">
       {days.map((day) => (
-        <section key={day.key} data-audit-day={day.key}>
+        <section key={day.key} data-day={day.key}>
           {/*
             From `md` up this is pinned under the app's own sticky header, so the
             day being read is always named. `top-0` would tuck it behind that
@@ -818,7 +772,7 @@ const EntryList = memo(function EntryList({
 
             On a phone it is an ordinary heading: the header there is two glass
             buttons over the page, not a bar to pin something under, and the day
-            being read goes in the top row instead -- see DayPill.
+            being read goes in the top row instead -- see DayInView.
           */}
           <h2 className="pb-3 pt-2 text-sm font-bold text-ink-muted md:sticky md:top-[var(--app-header-height)] md:z-10 md:bg-surface">
             {dayLabel(day.key)}

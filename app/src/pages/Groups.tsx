@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -19,6 +19,8 @@ import { qk } from "../lib/queryKeys";
 import { useMe } from "../context/MeContext";
 import { Link } from "../components/nav";
 import { SearchField } from "../components/SearchField";
+import { PlusIcon } from "../components/navIcons";
+import { ICON, searchAction } from "../components/PhoneHeading";
 import {
   Badge,
   Button,
@@ -64,6 +66,7 @@ export function Groups() {
   const groups = groupsQuery.data?.groups ?? [];
   const reports = reportsQuery.data?.reports ?? [];
   const canCreate = Boolean(me?.appUser.personId);
+  const searchRef = useRef<HTMLInputElement>(null);
 
   /*
    * Searched on the client, same reasoning as Families: the whole list is
@@ -101,29 +104,61 @@ export function Groups() {
   const mine = shown.filter((g) => !g.pinned && g.myRole !== null);
   const others = shown.filter((g) => !g.pinned && g.myRole === null);
 
+  const count = groupsQuery.isPending
+    ? undefined
+    : searching
+      ? `${shown.length} of ${groups.length} ${groups.length === 1 ? "group" : "groups"}`
+      : `${groups.length} ${groups.length === 1 ? "group" : "groups"}`;
+  const searchField = (
+    <SearchField
+      value={query}
+      onChange={setQuery}
+      inputRef={searchRef}
+      label="Search groups"
+      placeholder="Search by group name…"
+      phonePlaceholder="Search groups"
+    />
+  );
+
   return (
     <>
       <PageHeading
         title="Groups"
         titleAdornment={<GroupGuidelinesInfo />}
-        subtitle={
-          groupsQuery.isPending
-            ? undefined
-            : searching
-              ? `${shown.length} of ${groups.length} ${groups.length === 1 ? "group" : "groups"}`
-              : `${groups.length} ${groups.length === 1 ? "group" : "groups"}`
-        }
+        subtitle={count}
         actions={
-          <div className="flex w-full flex-col gap-3 md:w-auto md:flex-row md:items-center">
-            <SearchField
-              value={query}
-              onChange={setQuery}
-              label="Search groups"
-              placeholder="Search by group name…"
-            />
+          <div className="flex items-center gap-3">
+            {searchField}
             {canCreate && <Button onClick={() => setCreating(true)}>Start a group</Button>}
           </div>
         }
+        phone={{
+          controls: (
+            <>
+              <div className="min-w-0 flex-[999_1_9rem]">{searchField}</div>
+              {canCreate && (
+                <Button className="flex-auto px-3.5" onClick={() => setCreating(true)}>
+                  <PlusIcon />
+                  Start a group
+                </Button>
+              )}
+            </>
+          ),
+          collapsedSubtitle: count,
+          collapsedActions: [
+            searchAction(searchRef),
+            ...(canCreate
+              ? [
+                  {
+                    label: "Start a group",
+                    icon: <PlusIcon className={ICON} />,
+                    tone: "solid" as const,
+                    onSelect: () => setCreating(true),
+                  },
+                ]
+              : []),
+          ],
+        }}
       />
 
       {/* The count above is a plain <p> nothing re-reads; this announces it. */}

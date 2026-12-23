@@ -20,6 +20,7 @@ import { AddressLink } from "../components/AddressLink";
 import { usePhotoPicker } from "../components/usePhotoPicker";
 import { SpecialDateForm } from "../components/SpecialDateForm";
 import { PersonPicker, type PickedPerson } from "../components/PersonPicker";
+import { CollapsedHeader, HEADER_MENU } from "../components/PhoneHeading";
 import {
   Badge,
   Button,
@@ -30,6 +31,7 @@ import {
   MenuItem,
   Modal,
   Spinner,
+  useMinWidth,
 } from "../components/ui";
 import {
   formatMultilineAddress,
@@ -58,6 +60,7 @@ export function PersonDetail() {
   const [editingDateId, setEditingDateId] = useState<string | null>(null);
   const [merging, setMerging] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const wide = useMinWidth("(min-width: 48rem)");
   const [removingDate, setRemovingDate] = useState<SpecialDateDto | null>(null);
   const [busy, setBusy] = useState(false);
   // Kept apart from the query's own error: a failed action must not replace the
@@ -291,7 +294,9 @@ export function PersonDetail() {
     }
   };
 
-  return (
+  // Everything that needs attention before the record itself. Above it from `md`
+  // up; on a phone the photo is in the top row, so these go under the name.
+  const notices = (
     <>
       {actionError && (
         <p role="alert" className="mb-4 font-bold text-primary">
@@ -332,12 +337,74 @@ export function PersonDetail() {
           approved.
         </p>
       )}
-      <div className="mb-6 flex flex-col gap-5 md:flex-row md:items-start md:gap-8">
+    </>
+  );
+
+  /*
+   * Everything that acts on the record, in one place: a row of buttons here
+   * competed with the details it edits, and the photo controls sat a column away
+   * from the rest. Anyone can save the contact card; the rest is for those who
+   * may edit. By the name from `md` up, and beside the bell on a phone.
+   */
+  const menu = (
+    <MenuButton label={`Actions for ${name}`} {...(wide ? { className: "shrink-0" } : HEADER_MENU)}>
+      {person.canEdit && (
+        <>
+          <MenuItem onSelect={photoPicker.open}>
+            {person.thumbUrl ? "Change photo" : "Add a photo"}
+          </MenuItem>
+          {person.thumbUrl && (
+            <MenuItem danger onSelect={() => void savePhotoKey(null)}>
+              Remove photo
+            </MenuItem>
+          )}
+          <MenuItem
+            onSelect={() => {
+              // The warning describes the last save, not the next one.
+              setGeocodeWarning(null);
+              setEditing(true);
+            }}
+          >
+            Edit details
+          </MenuItem>
+        </>
+      )}
+      <MenuItem onSelect={() => void downloadVCard(person)}>Download contact card</MenuItem>
+      {person.canEdit && mergeOffer && (
+        <MenuItem onSelect={() => setMerging(true)}>
+          {mergeOffer === "own"
+            ? "Merge a duplicate into my record"
+            : "Merge into an account holder"}
+        </MenuItem>
+      )}
+      {person.canEdit && !hasAccount && (
+        <MenuItem danger onSelect={() => setConfirmDelete(true)}>
+          Delete this person
+        </MenuItem>
+      )}
+    </MenuButton>
+  );
+
+  return (
+    <>
+      {wide ? (
+        notices
+      ) : (
+        <CollapsedHeader
+          title={name}
+          subtitle={person.familyId && `${person.familyName} family`}
+          // The name is under the photo, so it takes longer to scroll away.
+          collapseAfter={182}
+        >
+          {menu}
+        </CollapsedHeader>
+      )}
+      <div className="-mt-[var(--app-header-overlap)] mb-6 flex flex-col gap-3 pt-[calc(env(safe-area-inset-top)+4rem)] md:mt-0 md:flex-row md:items-start md:gap-8 md:pt-0">
         {/* Fixed-width sidebar from md up, so the photo never crowds the
             details beside it. Nothing but the photo lives here any more -- its
             controls are in the menu by the name. */}
         <div className="flex shrink-0 flex-col items-center gap-3 md:w-44">
-          <Avatar thumbUrl={person.thumbUrl} fullUrl={person.fullUrl} person={person} size="lg" />
+          <Avatar thumbUrl={person.thumbUrl} fullUrl={person.fullUrl} person={person} size="hero" />
           {/* The file input and the cropper, with no control of their own. */}
           {person.canEdit && photoPicker.elements}
           {photoPicker.error && (
@@ -351,60 +418,25 @@ export function PersonDetail() {
           {/* Two children rather than one wrapping row: the menu has to stay on
               the name's line, and a long name with a badge after it has to be
               free to wrap underneath without taking the menu down with it. */}
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-              <h1 className="text-2xl font-bold text-ink md:text-3xl">{name}</h1>
+          <div className="flex items-start justify-center gap-3 md:justify-between">
+            <div className="flex min-w-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 md:justify-start">
+              <h1 className="min-w-0 break-words text-center text-[1.625rem] font-bold leading-[1.875rem] tracking-[-0.025rem] text-ink md:text-left md:text-3xl md:leading-9 md:tracking-normal">
+                {name}
+              </h1>
               {person.appUserId === null && <Badge>No account</Badge>}
             </div>
-            {/* Everything that acts on the record, in one place: a row of
-                buttons here competed with the details it edits, and the photo
-                controls sat a column away from the rest. Anyone can save the
-                contact card; the rest is for those who may edit. */}
-            <MenuButton label={`Actions for ${name}`} className="shrink-0">
-              {person.canEdit && (
-                <>
-                  <MenuItem onSelect={photoPicker.open}>
-                    {person.thumbUrl ? "Change photo" : "Add a photo"}
-                  </MenuItem>
-                  {person.thumbUrl && (
-                    <MenuItem danger onSelect={() => void savePhotoKey(null)}>
-                      Remove photo
-                    </MenuItem>
-                  )}
-                  <MenuItem
-                    onSelect={() => {
-                      // The warning describes the last save, not the next one.
-                      setGeocodeWarning(null);
-                      setEditing(true);
-                    }}
-                  >
-                    Edit details
-                  </MenuItem>
-                </>
-              )}
-              <MenuItem onSelect={() => void downloadVCard(person)}>Download contact card</MenuItem>
-              {person.canEdit && mergeOffer && (
-                <MenuItem onSelect={() => setMerging(true)}>
-                  {mergeOffer === "own"
-                    ? "Merge a duplicate into my record"
-                    : "Merge into an account holder"}
-                </MenuItem>
-              )}
-              {person.canEdit && !hasAccount && (
-                <MenuItem danger onSelect={() => setConfirmDelete(true)}>
-                  Delete this person
-                </MenuItem>
-              )}
-            </MenuButton>
+            {wide && menu}
           </div>
 
           {person.familyId && (
-            <p className="mt-1 text-ink-muted">
+            <p className="mt-1 text-center text-ink-muted md:text-left">
               <Link to={`/families/${person.familyId}`} className="text-primary hover:text-accent">
                 {person.familyName} family
               </Link>
             </p>
           )}
+
+          {!wide && <div className="mt-5 empty:hidden">{notices}</div>}
 
           {hasDetails ? (
             <dl className="mt-4 grid gap-x-8 gap-y-3 md:grid-cols-2">

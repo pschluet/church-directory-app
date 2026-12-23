@@ -1,3 +1,4 @@
+import { useLayoutEffect } from "react";
 import { useLocation } from "react-router";
 import { conversationParent } from "../lib/tabs";
 import { GlassPane } from "./GlassPane";
@@ -28,7 +29,19 @@ export function BackButton() {
   const { pathname } = useLocation();
   const parent = conversationParent(pathname);
 
-  if (!canGoBack && !parent) return null;
+  const shown = canGoBack || parent !== null;
+
+  // Said on the root as well, so a phone heading sharing this row knows whether
+  // to start after the chevron or at the margin -- `--app-header-start`.
+  useLayoutEffect(() => {
+    if (!shown) return;
+    document.documentElement.dataset.backButton = "shown";
+    return () => {
+      delete document.documentElement.dataset.backButton;
+    };
+  }, [shown]);
+
+  if (!shown) return null;
 
   return (
     <button
@@ -41,7 +54,7 @@ export function BackButton() {
        * leaves the flow and pins itself to the corner instead -- see the
        * `md:contents` group in AppShell for why that is enough.
        */
-      className="glass-in tap-target isolate relative pointer-events-auto inline-flex shrink-0 items-center justify-center rounded-full text-ink transition hover:text-primary md:absolute md:left-2 md:top-2 md:rounded-md md:text-ink-muted md:hover:bg-surface-muted"
+      className="glass-in tap-target isolate relative pointer-events-auto inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-ink transition hover:text-primary md:absolute md:h-auto md:w-auto md:left-2 md:top-2 md:rounded-md md:text-ink-muted md:hover:bg-surface-muted"
     >
       <GlassPane className="md:hidden" />
       <svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5 fill-current">

@@ -71,6 +71,14 @@
        below while the bar is on screen (`data-tab-bar`, from TabBar). */
     --app-tab-bar-clearance: 0px;
     --app-tab-bar-inset: max(0.75rem, calc(env(safe-area-inset-bottom) - 0.5rem));
+
+    /* Where a phone heading sharing the header's row starts: at the margin, or
+       clear of the chevron while there is one (`data-back-button`, from
+       BackButton). */
+    --app-header-start: 0px;
+  }
+  :root[data-back-button="shown"] {
+    --app-header-start: 3.75rem;
   }
 
   @media (width < 48rem) {
@@ -96,6 +104,17 @@
      * sign-in screen, neither of which has a header to clear.
      */
     scroll-padding-top: calc(var(--app-header-height) + 1rem);
+  }
+
+  /*
+   * The header's own controls sit inside that padding, so focusing one from the
+   * keyboard would scroll the page to clear it. They are always on screen, so
+   * the padding is given back.
+   */
+  @media (width < 48rem) {
+    [data-app-header] :is(a, button) {
+      scroll-margin-top: calc(-1 * (var(--app-header-height) + 1rem));
+    }
   }
 
   body {
@@ -619,6 +638,91 @@
       inset 0 -1px 1px rgb(255 255 255 / 0.45);
   }
 
+  /* The same glass in the parish red: a header's main action, on its own. */
+  .glass-tint::before {
+    background: color-mix(in srgb, var(--color-primary) 90%, transparent);
+  }
+  .glass-tint::after {
+    border-color: rgb(255 255 255 / 0.25);
+    background: linear-gradient(rgb(255 255 255 / 0.18), transparent 60%);
+    box-shadow: inset 0 1px 1px rgb(255 255 255 / 0.5);
+  }
+
+  /*
+   * A phone heading once it has collapsed into the top row (PhoneHeading.tsx).
+   * As with the panels below, it is the glass's own layers that fade: `opacity`
+   * on anything around them would cut the blur off from the page.
+   */
+  .header-fade {
+    position: absolute;
+    inset: calc(-1 * env(safe-area-inset-top)) 0 -0.75rem;
+    z-index: -1;
+    background: linear-gradient(rgb(255 255 255 / 0.93) 74%, rgb(255 255 255 / 0.3));
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    -webkit-mask-image: linear-gradient(#000 78%, transparent);
+    mask-image: linear-gradient(#000 78%, transparent);
+    opacity: 0;
+    transition: opacity 280ms;
+  }
+  .header-fade[data-shown="true"] {
+    opacity: 1;
+  }
+  .header-collapsed {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    height: 3rem;
+    /* The bell stands 0.5rem from the controls, not the row's own 0.75rem. */
+    margin-right: -0.25rem;
+  }
+  /* With no chevron the row still leaves the gap after where one would be. */
+  :root:not([data-back-button]) .header-collapsed {
+    margin-left: -0.75rem;
+  }
+  .header-title {
+    opacity: 0;
+    translate: 0 10px;
+    transition:
+      opacity 280ms,
+      translate 380ms var(--glass-spring);
+  }
+  .header-collapsed[data-shown="true"] .header-title {
+    opacity: 1;
+    translate: 0 0;
+  }
+  .header-actions {
+    pointer-events: auto;
+    scale: 0.6;
+    visibility: hidden;
+    transition:
+      scale 380ms var(--glass-spring),
+      visibility 0s 280ms;
+  }
+  .header-collapsed[data-shown="true"] .header-actions {
+    scale: 1;
+    visibility: visible;
+    transition:
+      scale 380ms var(--glass-spring),
+      visibility 0s;
+  }
+  .header-actions .glass-pane {
+    transition: box-shadow 280ms;
+  }
+  .header-actions .glass-pane::before,
+  .header-actions .glass-pane::after,
+  .header-action {
+    transition: opacity 280ms;
+  }
+  .header-collapsed[data-shown="false"] .header-actions .glass-pane {
+    box-shadow: none;
+  }
+  .header-collapsed[data-shown="false"] .header-actions .glass-pane::before,
+  .header-collapsed[data-shown="false"] .header-actions .glass-pane::after,
+  .header-collapsed[data-shown="false"] .header-action {
+    opacity: 0;
+  }
+
   .tab-bar {
     left: calc(1rem + env(safe-area-inset-left));
     right: calc(1rem + env(safe-area-inset-right));
@@ -673,7 +777,7 @@
   }
   .glass-notices {
     /* The middle of the bell. */
-    transform-origin: calc(100% - 1.375rem - var(--bell-shift, 0px)) -1.875rem;
+    transform-origin: calc(100% - 1.5rem - var(--bell-shift, 0px)) -2rem;
   }
 
   /*
@@ -839,7 +943,15 @@
   .glass-pop[data-open="true"] .glass-pane::before,
   .glass-pop[data-open="true"] .glass-pane::after,
   .glass-pop-item,
-  .glass-pop[data-open="true"] .glass-pop-item {
+  .glass-pop[data-open="true"] .glass-pop-item,
+  .header-fade,
+  .header-title,
+  .header-actions,
+  .header-collapsed[data-shown="true"] .header-actions,
+  .header-actions .glass-pane,
+  .header-actions .glass-pane::before,
+  .header-actions .glass-pane::after,
+  .header-action {
     transition: none;
   }
   .glass-pop[data-open="true"],

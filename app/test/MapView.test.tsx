@@ -3,7 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect, type ReactNode } from "react";
 import type { MapDto } from "@shared";
-import { renderWithProviders, testQueryClient } from "./utils";
+import { SlotHost, renderWithProviders, testQueryClient } from "./utils";
 import { MapView } from "../src/pages/MapView";
 
 /**
@@ -174,6 +174,18 @@ describe("MapView", () => {
     const titles = screen.getAllByTestId("marker").map((m) => m.dataset.title);
     expect(titles).toContain("4129 W Newport Ave");
     expect(titles).toContain("1 Church St");
+  });
+
+  it("collapses its title into the phone's header row, with a shorter count", async () => {
+    api.mockResolvedValue(mapDto());
+    renderWithProviders(
+      <SlotHost>
+        <MapView />
+      </SlotHost>
+    );
+    expect(await screen.findByText("1 address in the parish")).toBeInTheDocument();
+    expect(screen.getByTestId("collapsed-header")).toHaveTextContent("Map View1 address");
+    expect(screen.queryByTestId("collapsed-actions")).not.toBeInTheDocument();
   });
 
   it("does not draw a church that has no address saved", async () => {

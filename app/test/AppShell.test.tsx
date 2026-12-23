@@ -267,6 +267,18 @@ describe("AppShell navigation", () => {
 });
 
 describe("the title slot", () => {
+  it("tells a phone heading whether there is a chevron to start after", async () => {
+    const root = document.documentElement;
+    renderShell();
+    expect(root).not.toHaveAttribute("data-back-button");
+    await userEvent.click(screen.getByRole("link", { name: "Open a person" }));
+    await screen.findByText("Person page");
+    expect(root).toHaveAttribute("data-back-button", "shown");
+    await userEvent.click(screen.getByRole("button", { name: "Back" }));
+    await screen.findByText("Directory page");
+    expect(root).not.toHaveAttribute("data-back-button");
+  });
+
   it("puts a page's own title in the phone's top row, between the chevron and the bell", async () => {
     renderShell("USER", [], "/titled");
     const pill = await screen.findByRole("button", { name: "Group pill" });

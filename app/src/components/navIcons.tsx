@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 /**
- * The glyphs in the phone's bottom bar and its menu.
+ * The glyphs in the phone's bottom bar and its menu, and in page headers.
  *
  * Inline SVG, per the convention in SearchField -- the app ships no icon
  * package. All drawn on one 24px grid with one stroke, so they read as a set;
@@ -10,11 +10,17 @@ import type { ReactNode } from "react";
 
 interface IconProps {
   className?: string;
+  /** Heavier in a header control, where the icon stands beside bold text. */
+  strokeWidth?: number;
   /** Tints the inside of the shape: the lit tab. */
   filled?: boolean;
 }
 
-function Glyph({ className = "h-6 w-6", children }: IconProps & { children: ReactNode }) {
+function Glyph({
+  className = "h-6 w-6",
+  strokeWidth = 1.75,
+  children,
+}: IconProps & { children: ReactNode }) {
   return (
     <svg
       aria-hidden="true"
@@ -22,7 +28,7 @@ function Glyph({ className = "h-6 w-6", children }: IconProps & { children: Reac
       className={`shrink-0 ${className}`}
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.75"
+      strokeWidth={strokeWidth}
       strokeLinecap="round"
       strokeLinejoin="round"
     >
@@ -155,4 +161,72 @@ export function ChurchIcon({ className }: IconProps) {
       <path d="M10 21v-3.5a2 2 0 0 1 4 0V21" />
     </Glyph>
   );
+}
+
+/*
+ * The controls in a phone's page header (see PhoneHeading): once on the button
+ * beside its label, and again alone in the glass row once the page is scrolled.
+ */
+function ControlGlyph({ className = "h-[1.125rem] w-[1.125rem]", d }: IconProps & { d: string }) {
+  return (
+    <Glyph className={className} strokeWidth={2.3}>
+      <path d={d} />
+    </Glyph>
+  );
+}
+
+export function PlusIcon({ className }: IconProps) {
+  return <ControlGlyph className={className} d="M12 5v14M5 12h14" />;
+}
+
+export function SearchIcon({ className }: IconProps) {
+  return (
+    <ControlGlyph
+      className={className}
+      d="M4 10.5a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0-13 0M15.5 15.5L21 21"
+    />
+  );
+}
+
+export function PinIcon({ className }: IconProps) {
+  return (
+    <ControlGlyph
+      className={className}
+      d="M12 21.5c-4.5-5-7-8.3-7-11.5a7 7 0 0 1 14 0c0 3.2-2.5 6.5-7 11.5zM9.5 10a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0"
+    />
+  );
+}
+
+export function CandleIcon({ className }: IconProps) {
+  return (
+    <ControlGlyph
+      className={className}
+      d="M12 1.5c2 2.5 3 3.8 3 5.3a3 3 0 0 1-6 0c0-1.5 1-2.8 3-5.3zM9 12.5h6V21H9zM5 21.5h14"
+    />
+  );
+}
+
+export function FilterIcon({ className }: IconProps) {
+  return <ControlGlyph className={className} d="M4 7h16M7 12h10M10 17h4" />;
+}
+
+export function PrintIcon({ className }: IconProps) {
+  return <ControlGlyph className={className} d="M7 8V3h10v5M7 17H4V8h16v9h-3M7 14h10v7H7z" />;
+}
+
+export function JoinIcon({ className }: IconProps) {
+  return (
+    <ControlGlyph
+      className={className}
+      d="M5.5 8a4 4 0 1 0 8 0a4 4 0 1 0-8 0M2.5 20c.5-7 13.5-7 14 0M19 8v6M16 11h6"
+    />
+  );
+}
+
+export function CalendarIcon({ className }: IconProps) {
+  return <ControlGlyph className={className} d="M4 5h16v16H4zM4 10h16M8 3v4M16 3v4" />;
+}
+
+export function ListIcon({ className }: IconProps) {
+  return <ControlGlyph className={className} d="M9 6h12M9 12h12M9 18h12M4 6h.1M4 12h.1M4 18h.1" />;
 }

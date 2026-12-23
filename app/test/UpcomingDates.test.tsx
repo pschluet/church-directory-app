@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useLocation } from "react-router";
-import { renderWithProviders } from "./utils";
+import { atDesktopWidth, renderWithProviders } from "./utils";
 import { addDaysIso } from "../src/lib/format";
 import { UpcomingDates } from "../src/pages/UpcomingDates";
 
@@ -184,10 +184,10 @@ describe("UpcomingDates", () => {
       show("/dates?days=14");
       const print = await screen.findByRole("button", { name: "Print" });
       await waitFor(() => expect(print).toBeEnabled());
-      // Same row as the List/Calendar switch, and first in it.
+      // Same row as the List/Calendar switch, and after it on a phone.
       const toggle = screen.getByRole("group", { name: "View" });
       expect(print.parentElement).toBe(toggle.parentElement);
-      expect(print.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(toggle.compareDocumentPosition(print) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       await userEvent.click(print);
       return screen.findByRole("dialog");
     }
@@ -199,6 +199,14 @@ describe("UpcomingDates", () => {
       await userEvent.clear(input);
       await userEvent.type(input, value);
     }
+
+    it("comes before the view switch from md up, as it always has", async () => {
+      atDesktopWidth();
+      show("/dates?days=14");
+      const print = await screen.findByRole("button", { name: "Print" });
+      const toggle = screen.getByRole("group", { name: "View" });
+      expect(print.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
 
     it("opens on the range the list shows", async () => {
       await openPrint();
