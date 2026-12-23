@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Login } from "../src/pages/Login";
@@ -10,10 +10,13 @@ vi.mock("../src/lib/api", () => ({
   DEV_AUTH: false,
 }));
 
+const auth = vi.hoisted(() => ({
+  status: "signedOut" as "signedOut" | "awaitingCode",
+  email: null as string | null,
+}));
 vi.mock("../src/context/AuthContext", () => ({
   useAuth: () => ({
-    status: "signedOut",
-    email: null,
+    ...auth,
     error: null,
     busy: false,
     requestCode: vi.fn(),
@@ -26,6 +29,22 @@ const CHURCHES = [
   { id: "org-1", name: "All Saints" },
   { id: "org-2", name: "St. George" },
 ];
+
+describe("Login: waiting for the code", () => {
+  afterEach(() => Object.assign(auth, { status: "signedOut", email: null }));
+
+  it("says to check spam once a code has been sent", () => {
+    Object.assign(auth, { status: "awaitingCode", email: "maria@example.com" });
+    renderWithProviders(<Login />);
+    expect(screen.getByText("maria@example.com")).toBeInTheDocument();
+    expect(screen.getByText(/check your spam folder/i)).toBeInTheDocument();
+  });
+
+  it("does not mention spam before there is a code to look for", () => {
+    renderWithProviders(<Login />);
+    expect(screen.queryByText(/spam/i)).not.toBeInTheDocument();
+  });
+});
 
 describe("Login: request to be added", () => {
   beforeEach(() => {

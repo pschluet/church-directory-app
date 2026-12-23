@@ -13,6 +13,7 @@ import {
 import { api, ApiError } from "../lib/api";
 import { InheritToggle, inheritanceCandidates } from "./InheritToggle";
 import { AddressAutocomplete } from "./AddressAutocomplete";
+import { CodeEmailHint } from "./CodeEmailHint";
 import { Button, Field, Modal, Select, inputClass } from "./ui";
 import { SuggestInput } from "./SuggestInput";
 import { useMe } from "../context/MeContext";
@@ -482,11 +483,14 @@ export function PersonForm({
               void confirmEmailChange();
             }}
           >
-            <p className="text-ink-muted">
-              We sent a 6-digit code to{" "}
-              <span className="font-bold text-ink">{pendingEmailChange.email}</span>. Enter it to
-              finish changing the address you sign in with.
-            </p>
+            <div>
+              <p className="text-ink-muted">
+                We sent a 6-digit code to{" "}
+                <span className="font-bold text-ink">{pendingEmailChange.email}</span>. Enter it to
+                finish changing the address you sign in with.
+              </p>
+              <CodeEmailHint />
+            </div>
 
             <Field label="Code">
               <input

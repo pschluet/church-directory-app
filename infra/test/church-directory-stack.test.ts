@@ -960,6 +960,67 @@ describe("ChurchDirectoryStack", () => {
     });
   });
 
+  describe("email authentication", () => {
+    /** The SDK calls the custom resources make, keyed by action name. */
+    function sdkCalls() {
+      const resources = Object.values(template.findResources("Custom::AWS")) as {
+        Properties: { Create: string; Update: string; Delete?: string };
+      }[];
+      return new Map(
+        resources.map(({ Properties: p }) => {
+          const create = JSON.parse(p.Create);
+          return [create.action as string, { create, update: JSON.parse(p.Update), raw: p }];
+        })
+      );
+    }
+
+    it("publishes the MX and SPF records the MAIL FROM domain needs", () => {
+      template.hasResourceProperties("AWS::Route53::RecordSet", {
+        Name: "mail.example.com.",
+        Type: "MX",
+        ResourceRecords: ["10 feedback-smtp.us-east-1.amazonses.com"],
+      });
+      template.hasResourceProperties("AWS::Route53::RecordSet", {
+        Name: "mail.example.com.",
+        Type: "TXT",
+        ResourceRecords: ['"v=spf1 include:amazonses.com ~all"'],
+      });
+    });
+
+    it("sets MAIL FROM, and still sends if its MX record cannot be read", () => {
+      const call = sdkCalls().get("PutEmailIdentityMailFromAttributes")!;
+      expect(call.create.parameters).toEqual({
+        EmailIdentity: "example.com",
+        MailFromDomain: "mail.example.com",
+        BehaviorOnMxFailure: "USE_DEFAULT_VALUE",
+      });
+      expect(call.update).toEqual(call.create);
+    });
+
+    it("tells receivers to reject mail that fails DMARC", () => {
+      const call = sdkCalls().get("ChangeResourceRecordSets")!;
+      expect(call.create.parameters.HostedZoneId).toBe("Z000TESTZONE");
+      expect(call.create.parameters.ChangeBatch.Changes).toEqual([
+        {
+          Action: "UPSERT",
+          ResourceRecordSet: {
+            Name: "_dmarc.example.com",
+            Type: "TXT",
+            TTL: 300,
+            ResourceRecords: [{ Value: '"v=DMARC1; p=reject;"' }],
+          },
+        },
+      ]);
+      expect(call.update).toEqual(call.create);
+    });
+
+    it("never deletes either, because other apps send from the same domain", () => {
+      const calls = [...sdkCalls().values()];
+      expect(calls).toHaveLength(2);
+      for (const { raw } of calls) expect(raw.Delete).toBeUndefined();
+    });
+  });
+
   describe("security alarms", () => {
     it("emails every alarm to the one alert topic", () => {
       const alarms = Object.values(template.findResources("AWS::CloudWatch::Alarm")) as {
