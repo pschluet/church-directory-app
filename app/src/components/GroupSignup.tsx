@@ -40,7 +40,16 @@ import { Link } from "./nav";
 import { PersonPicker, type PickedPerson } from "./PersonPicker";
 import { ShareButtons, type ShareControls } from "./ShareButtons";
 import { copyWithToast } from "../lib/clipboard";
-import { Button, ConfirmDialog, Field, Modal, SegmentedControl, inputClass } from "./ui";
+import {
+  Button,
+  ConfirmDialog,
+  Field,
+  MenuButton,
+  MenuItem,
+  Modal,
+  SegmentedControl,
+  inputClass,
+} from "./ui";
 
 /**
  * Sign-ups in a group: the form that starts (or edits) one, from the message
@@ -817,8 +826,12 @@ type Editing =
   | { kind: "entry"; entryId: string }
   | null;
 
-/** A slot draws one circle per spot up to this many; past it, a meter and one "+". */
-const SPOT_LIMIT = 12;
+/** Past this many spots, a slot carries a meter as well as its count. */
+const METER_FROM = 12;
+
+/** A slot with more people than ROSTER_MAX shows the first ROSTER_SHOWN, and a way to the rest. */
+const ROSTER_MAX = 8;
+const ROSTER_SHOWN = 6;
 
 /** Soft tints from the theme, picked by hashing the person, so each keeps a colour. */
 const AVATAR_TONES = [
@@ -855,89 +868,47 @@ const SPOT = "relative inline-flex size-9 shrink-0 items-center justify-center r
 
 /**
  * A taken spot: the person's initials in their colour, or -- on the public
- * page, which names nobody -- a soft check. Your own is ringed, and tapping it
- * opens your entry to change.
+ * page, which names nobody -- a soft check.
  */
-function TakenSpot({ entry, onOpen }: { entry: EntryView; onOpen: (() => void) | null }) {
-  const label = entry.name ?? (entry.isMine ? "You" : "Taken");
-  const face = entry.name ? (
-    <span className="text-xs font-bold">{nameInitials(entry.name)}</span>
-  ) : (
-    <CheckIcon />
-  );
+function TakenSpot({ entry }: { entry: EntryView }) {
   const tone = entry.name ? avatarTone(entry.personId ?? entry.id) : "bg-accent/20 text-accent";
-  const ring = entry.isMine
-    ? "ring-2 ring-primary ring-offset-2 ring-offset-surface"
-    : entry.isFamily
-      ? "ring-2 ring-primary/35 ring-offset-2 ring-offset-surface"
-      : "";
-  const badge = entry.quantity > 1 && (
-    <span className="absolute -right-2.5 -bottom-1.5 rounded-full border border-surface bg-ink px-1 text-[10px] font-bold leading-4 text-white tabular-nums">
-      ×{entry.quantity}
+  return entry.name ? (
+    // The name is written beside it, so the initials would only be read twice.
+    <span aria-hidden="true" className={`${SPOT} spot-in ${tone}`}>
+      <span className="text-xs font-bold">{nameInitials(entry.name)}</span>
     </span>
-  );
-  const className = `${SPOT} spot-in ${tone} ${ring}`;
-  return onOpen ? (
-    <button
-      type="button"
-      title={`${label} -- tap to change`}
-      aria-label={`Change ${entry.isMine ? "your" : `${entry.name ?? "this"}'s`} sign-up${
-        entry.note ? `: ${entry.note}` : ""
-      }`}
-      onClick={onOpen}
-      className={`${className} transition hover:scale-105`}
-    >
-      {face}
-      {badge}
-    </button>
   ) : (
-    <span title={entry.note ? `${label} -- ${entry.note}` : label} className={className}>
-      {face}
-      {badge}
+    <span title={entry.isMine ? "You" : "Taken"} className={`${SPOT} spot-in ${tone}`}>
+      <CheckIcon />
     </span>
   );
 }
 
-/**
- * An open spot: a dashed circle with a "+" that fills on hover. Only the first
- * of a run is reachable by keyboard and named for a screen reader -- the rest
- * repeat it, and a list of identical buttons says nothing more.
- */
-function OpenSpot({
+/** The last row of a slot with room: a dashed circle in line with the avatars above it. */
+function SignUpRow({
   label,
-  first,
+  text = "Sign up",
   onClaim,
-  text,
 }: {
-  label: string;
-  first: boolean;
-  onClaim: (() => void) | null;
+  /** Names the slot for a screen reader, where the text alone does not. */
+  label?: string;
   text?: string;
+  onClaim: () => void;
 }) {
-  const circle = (
-    <span
-      aria-hidden="true"
-      className={`${SPOT} border-2 border-dashed transition ${
-        onClaim
-          ? "border-accent/70 text-accent group-hover:scale-110 group-hover:border-solid group-hover:border-accent group-hover:bg-accent-light/40 group-focus-visible:scale-110 group-focus-visible:bg-accent-light/40"
-          : "border-line text-transparent"
-      }`}
-    >
-      <PlusIcon />
-    </span>
-  );
-  if (!onClaim) return circle;
   return (
     <button
       type="button"
-      aria-label={first ? label : undefined}
-      aria-hidden={first ? undefined : true}
-      tabIndex={first ? undefined : -1}
+      aria-label={label}
       onClick={onClaim}
-      className="group inline-flex items-center gap-2 rounded-full focus:outline-none"
+      className="group -my-1 flex min-h-11 items-center gap-3 rounded-full pr-3 text-accent"
     >
-      {circle}
-      {text && <span className="pr-2 text-sm font-bold text-accent">{text}</span>}
+      <span
+        aria-hidden="true"
+        className={`${SPOT} border-[1.5px] border-dashed border-accent/70 transition group-hover:border-solid group-hover:border-accent group-hover:bg-accent-light/40`}
+      >
+        <PlusIcon />
+      </span>
+      <span className="font-bold group-hover:underline">{text}</span>
     </button>
   );
 }
@@ -1091,7 +1062,7 @@ function ClaimTicket({
   return (
     <form
       onSubmit={submit}
-      className="mt-3 rounded-xl border border-accent/40 bg-accent-light/15 px-3 shadow-sm"
+      className="rounded-xl border border-accent/40 bg-accent-light/15 px-3 shadow-sm"
     >
       <div className="flex items-baseline justify-between gap-3 py-2">
         <p className="min-w-0 break-words text-sm font-bold uppercase tracking-wide text-accent">
@@ -1184,8 +1155,11 @@ function ProgressBar({ taken, capacity }: { taken: number; capacity: number }) {
   );
 }
 
-/** One line of "who's bringing what", with Change and Remove where allowed. */
-function EntryLine({
+/**
+ * One person in a slot: who, what they are bringing beneath, and -- where the
+ * caller may -- a menu to change or remove it.
+ */
+function EntryRow({
   entry,
   linkPeople,
   canChange,
@@ -1214,42 +1188,48 @@ function EntryLine({
   ) : entry.isMine ? (
     <span className="font-bold text-ink">You</span>
   ) : null;
-  const small =
-    "inline-flex items-center rounded-md px-1 text-sm font-bold hover:underline disabled:opacity-50";
+  const mayChange = entry.canEdit && canChange;
+  const mayRemove = entry.canRemove && (entry.isMine || entry.isFamily ? canChange : true);
   return (
-    <li className="flex flex-wrap items-baseline gap-x-2 text-sm">
-      <span className="min-w-0 break-words text-ink">
-        {who}
-        {entry.isMine && entry.name && <span className="text-ink-muted"> (you)</span>}
-        {entry.note && (who ? <> — {entry.note}</> : entry.note)}
-        {entry.quantity > 1 && <span className="text-ink-muted"> ×{entry.quantity}</span>}
-        {entry.email && <span className="text-ink-muted"> · {entry.email}</span>}
+    <li className="flex items-start gap-3">
+      <TakenSpot entry={entry} />
+      <div className="flex min-h-9 min-w-0 flex-1 flex-col justify-center break-words leading-snug text-ink [overflow-wrap:anywhere]">
+        {who && (
+          <p>
+            {who}
+            {entry.isMine && entry.name && <span className="text-ink-muted"> (you)</span>}
+            {entry.quantity > 1 && !entry.note && (
+              <span className="text-ink-muted"> ×{entry.quantity}</span>
+            )}
+          </p>
+        )}
+        {(entry.note || (!who && entry.quantity > 1)) && (
+          <p className="text-[0.9375rem]">
+            {entry.note}
+            {entry.quantity > 1 && <span className="text-ink-muted"> ×{entry.quantity}</span>}
+          </p>
+        )}
+        {entry.email && <p className="text-sm text-ink-muted">{entry.email}</p>}
         {entry.signedUpByName && (
-          <span className="text-xs text-ink-muted"> · added by {entry.signedUpByName}</span>
+          <p className="text-[0.8125rem] text-ink-muted">Added by {entry.signedUpByName}</p>
         )}
-      </span>
-      <span className="ml-auto flex gap-1">
-        {entry.canEdit && canChange && (
-          <button
-            type="button"
-            className={`${small} text-accent`}
-            onClick={onChange}
-            disabled={busy}
-          >
-            Change
-          </button>
-        )}
-        {entry.canRemove && (entry.isMine || entry.isFamily ? canChange : true) && (
-          <button
-            type="button"
-            className={`${small} text-ink-muted hover:text-primary`}
-            onClick={onRemove}
-            disabled={busy}
-          >
-            Remove
-          </button>
-        )}
-      </span>
+      </div>
+      {(mayChange || mayRemove) && (
+        // Portalled: the card clips its overflow to its rounded corners. Pulled
+        // out so the dots, not their 44px target, sit on the card's margin.
+        <MenuButton
+          portal
+          label={`Actions for ${entry.isMine ? "your" : entry.name ? `${entry.name}'s` : "this"} sign-up`}
+          className="-my-1 -mr-3 shrink-0"
+        >
+          {mayChange && <MenuItem onSelect={() => !busy && onChange()}>Change</MenuItem>}
+          {mayRemove && (
+            <MenuItem danger onSelect={() => !busy && onRemove()}>
+              Remove
+            </MenuItem>
+          )}
+        </MenuButton>
+      )}
     </li>
   );
 }
@@ -1259,9 +1239,10 @@ function EntryLine({
  * Presentational: the caller says what a sign-up, change and removal do, so
  * the group card and the public page share it.
  *
- * A slot reads as a row of spots: people's initials where it is taken, dashed
- * "+" circles where it is open -- tap one to claim it. Dated slots carry a
- * tear-off calendar page, so a meal train reads like a calendar.
+ * A slot reads as a short list: one row per person, then "Sign up" while there
+ * is room, all on the same two edges. How many spots there are is the count
+ * beside its name. Dated slots carry a tear-off calendar page, so a meal train
+ * reads like a calendar.
  */
 export function SignupSlots({
   view,
@@ -1290,6 +1271,8 @@ export function SignupSlots({
 }) {
   const [editing, setEditing] = useState<Editing>(null);
   const [showPast, setShowPast] = useState(false);
+  /** Slots whose long list has been opened out. */
+  const [expanded, setExpanded] = useState<readonly string[]>([]);
   const general = isGeneralOnly(view.slots);
   const own = view.slots.filter((s) => !s.isWriteIn);
   const writeIns = view.slots.filter((s) => s.isWriteIn);
@@ -1319,24 +1302,56 @@ export function SignupSlots({
     const claimOpen = editing?.kind === "slot" && editing.slotId === slot.id;
     const claim = claimable ? () => setEditing({ kind: "slot", slotId: slot.id }) : null;
     const claimLabel = `Sign up${fullTitle ? ` for ${fullTitle}` : ""}`;
-    const editingEntry =
-      editing?.kind === "entry" ? slot.entries.find((e) => e.id === editing.entryId) : undefined;
-    const perSpot = slot.capacity !== null && slot.capacity <= SPOT_LIMIT && !slot.isWriteIn;
-    const openCount = perSpot
-      ? (left ?? 0)
-      : claimable || (!slot.isWriteIn && left !== 0 && !slot.closed)
-        ? 1
-        : 0;
-    // Lines only where they add something: a name, a note, or your own buttons.
-    const lines = slot.entries.filter(
-      (e) => e.name || e.note || e.isMine || e.canEdit || e.canRemove
+    const showMeter = slot.capacity !== null && slot.capacity > METER_FROM && !slot.isWriteIn;
+    // A row only where there is something to say: a name, a note, a quantity, or a menu.
+    // The rest -- strangers' entries on the public page -- are a line of checks.
+    const rows = slot.entries.filter(
+      (e) => e.name || e.note || e.quantity > 1 || e.isMine || e.canEdit || e.canRemove
     );
-    // A one-person slot (a meal-train day, a flower Sunday) says who beside the
-    // avatar rather than on a line of its own, so the row stays one tile tall.
-    const inline = slot.entries.length === 1 && lines.length === 1 && openCount === 0;
-    const lineFor = (entry: EntryView) =>
-      editingEntry?.id === entry.id ? null : (
-        <EntryLine
+    const unnamed = slot.entries.filter((e) => !rows.includes(e));
+    // Yours and your family's always show, so they can be changed.
+    const shown =
+      rows.length <= ROSTER_MAX || expanded.includes(slot.id)
+        ? rows
+        : rows.filter((e, i) => i < ROSTER_SHOWN || e.isMine || e.isFamily);
+    const count = slot.isWriteIn
+      ? null
+      : slot.capacity === null
+        ? slot.taken > 0
+          ? `${slot.taken} signed up`
+          : null
+        : // A lone spot on its own date says so by who is, or isn't, in it.
+          slot.capacity === 1 && !heading
+          ? null
+          : left === 0
+            ? "Full"
+            : `${slot.taken} of ${slot.capacity}`;
+    const emptyText =
+      slot.entries.length > 0 || claimable
+        ? null
+        : slot.closed
+          ? view.closed
+            ? "Closed"
+            : "Date has passed"
+          : "Nobody yet";
+    const rowFor = (entry: EntryView) =>
+      editing?.kind === "entry" && editing.entryId === entry.id ? (
+        <li key={entry.id}>
+          <ClaimTicket
+            view={view}
+            slot={slot}
+            entry={entry}
+            writeIn={slot.isWriteIn}
+            busy={busy}
+            heading={`${
+              entry.isMine ? "Your" : `${entry.name ?? "Their"}'s`
+            } sign-up · ${fullTitle ?? "Change"}`}
+            onCancel={() => setEditing(null)}
+            onSubmit={(input) => run(onUpdate(entry.id, input))}
+          />
+        </li>
+      ) : (
+        <EntryRow
           key={entry.id}
           entry={entry}
           linkPeople={linkPeople}
@@ -1348,95 +1363,45 @@ export function SignupSlots({
       );
 
     return (
-      <li key={slot.id} className={`flex gap-3 py-3 ${slot.closed ? "opacity-70" : ""}`}>
+      <li
+        key={slot.id}
+        className={`flex gap-3 py-4 first:pt-0 last:pb-0 ${slot.closed ? "opacity-70" : ""}`}
+      >
         {slot.date && <DateTile date={slot.date} past={slot.closed} />}
-        <div className="min-w-0 flex-1 space-y-2">
-          <div className="flex items-center justify-between gap-3">
-            {heading ? (
-              <p className="min-w-0 break-words font-bold text-ink">
-                {heading}
-                {slot.isWriteIn && (
-                  <span className="ml-2 align-middle text-xs font-bold uppercase tracking-wide text-accent">
-                    Own item
-                  </span>
-                )}
-              </p>
-            ) : (
-              <span />
-            )}
-            <p className="shrink-0 text-sm tabular-nums text-ink-muted">
-              {slot.isWriteIn ? null : left === 0 ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-accent/15 px-2 py-0.5 text-xs font-bold text-accent">
-                  <CheckIcon className="h-3.5 w-3.5" />
-                  Full
-                </span>
-              ) : slot.capacity === null ? (
-                slot.taken > 0 ? (
-                  `${slot.taken} signed up`
-                ) : (
-                  ""
-                )
-              ) : (
-                `${slot.taken} of ${slot.capacity}`
+        <div className="min-w-0 flex-1 space-y-3">
+          {(heading || count) && (
+            <div className="flex items-baseline justify-between gap-3">
+              {heading && (
+                <p className="min-w-0 break-words font-bold leading-snug text-ink">
+                  {heading}
+                  {slot.isWriteIn && (
+                    <span className="ml-2 text-sm font-normal text-ink-muted">Own item</span>
+                  )}
+                </p>
               )}
-            </p>
-          </div>
-          {slot.capacity !== null && !perSpot && !slot.isWriteIn && (
-            <ProgressBar taken={slot.taken} capacity={slot.capacity} />
+              {count && <p className="shrink-0 text-sm tabular-nums text-ink-muted">{count}</p>}
+            </div>
           )}
-          <div className="flex flex-wrap items-center gap-2">
-            {slot.entries.map((entry) => (
-              <TakenSpot
-                key={entry.id}
-                entry={entry}
-                onOpen={
-                  entry.canEdit && !slot.closed
-                    ? () => setEditing({ kind: "entry", entryId: entry.id })
-                    : null
-                }
-              />
-            ))}
-            {!claimOpen &&
-              Array.from({ length: openCount }, (_, i) => (
-                <OpenSpot
-                  // Open spots are interchangeable; their place is their identity.
-                  key={`open-${i}`}
-                  label={claimLabel}
-                  first={i === 0}
-                  onClaim={claim}
-                  text={
-                    claim && i === openCount - 1 && openCount <= 2
-                      ? slot.capacity === null
-                        ? "Join"
-                        : slot.entries.length === 0
-                          ? "Take it"
-                          : undefined
-                      : undefined
-                  }
-                />
+          {showMeter && <ProgressBar taken={slot.taken} capacity={slot.capacity!} />}
+          {shown.length > 0 && <ul className="space-y-3">{shown.map(rowFor)}</ul>}
+          {shown.length < rows.length && (
+            <button
+              type="button"
+              className={`${linkButton} -ml-1`}
+              onClick={() => setExpanded((ids) => [...ids, slot.id])}
+            >
+              Show all {rows.length}
+            </button>
+          )}
+          {unnamed.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {unnamed.map((entry) => (
+                <TakenSpot key={entry.id} entry={entry} />
               ))}
-            {slot.closed && slot.entries.length === 0 && (
-              <span className="text-sm text-ink-muted">
-                {view.closed ? "Closed" : "Date has passed"}
-              </span>
-            )}
-            {inline && <ul className="min-w-0 flex-1">{lineFor(lines[0]!)}</ul>}
-          </div>
-          {!inline && lines.length > 0 && <ul className="space-y-0.5">{lines.map(lineFor)}</ul>}
-          {editingEntry && (
-            <ClaimTicket
-              view={view}
-              slot={slot}
-              entry={editingEntry}
-              writeIn={slot.isWriteIn}
-              busy={busy}
-              heading={`${
-                editingEntry.isMine ? "Your" : `${editingEntry.name ?? "Their"}'s`
-              } sign-up · ${fullTitle ?? "Change"}`}
-              onCancel={() => setEditing(null)}
-              onSubmit={(input) => run(onUpdate(editingEntry.id, input))}
-            />
+            </div>
           )}
+          {emptyText && <p className="text-sm text-ink-muted">{emptyText}</p>}
+          {claim && !claimOpen && <SignUpRow label={claimLabel} onClaim={claim} />}
           {claimable && claimOpen && (
             <ClaimTicket
               view={view}
@@ -1470,7 +1435,7 @@ export function SignupSlots({
         {writeIns.map(slotRow)}
       </ul>
       {view.writeInsEnabled && !view.closed && (
-        <div className="pt-2">
+        <div className="mt-4 border-t border-line pt-4">
           {editing?.kind === "writeIn" ? (
             <ClaimTicket
               view={view}
@@ -1485,22 +1450,12 @@ export function SignupSlots({
               onSubmit={(input) => run(onCreate(input))}
             />
           ) : canWriteIn ? (
-            <button
-              type="button"
-              onClick={() => setEditing({ kind: "writeIn" })}
-              className="group flex w-full items-center gap-3 rounded-xl border-2 border-dashed border-accent/40 px-3 py-2 text-left transition hover:border-accent hover:bg-accent-light/20"
-            >
-              <span
-                aria-hidden="true"
-                className={`${SPOT} border-2 border-dashed border-accent/70 text-accent transition group-hover:scale-110 group-hover:bg-accent-light/40`}
-              >
-                <PlusIcon />
-              </span>
-              <span className="font-bold text-accent">Add your own item</span>
+            <div className="flex items-center justify-between gap-3">
+              <SignUpRow text="Add your own item" onClaim={() => setEditing({ kind: "writeIn" })} />
               {writeInsLeft !== null && (
-                <span className="ml-auto text-sm text-ink-muted">{writeInsLeft} left</span>
+                <span className="shrink-0 text-sm text-ink-muted">{writeInsLeft} left</span>
               )}
-            </button>
+            </div>
           ) : (
             writeInsLeft === 0 && (
               <p className="text-sm text-ink-muted">No more room for your own items.</p>
@@ -1613,8 +1568,9 @@ export function ImportantInfo({ text }: { text: string }) {
  * entry moves the group's activity stamp (V39), which open pages poll for.
  *
  * The title opens the sign-up's own page, as an event card's header does.
- * With `page` it *is* that page's hero: the title set large and not a link,
- * and no share row -- the page has a share section of its own.
+ * With `page` it *is* that page's hero: the title set large and not a link, no
+ * "Sign-up" label since the page's heading says it, and no footer -- the page
+ * has a share section of its own.
  */
 export function SignupBlock({
   signup,
@@ -1667,14 +1623,16 @@ export function SignupBlock({
       {page && <div className="h-2 bg-gradient-to-r from-primary via-primary-light to-accent" />}
       <div className={page ? "space-y-4 p-6 sm:p-8" : "space-y-3 p-4"}>
         <div>
-          <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-accent">
-            <SignupIcon />
-            Sign-up{signup.template !== "CUSTOM" && ` · ${spec.name}`}
-          </p>
+          {!page && (
+            <p className="flex items-center gap-1.5 text-sm font-bold text-accent">
+              <SignupIcon />
+              Sign-up{signup.template !== "CUSTOM" && ` · ${spec.name}`}
+            </p>
+          )}
           {page ? (
             <h1
               id="signup-title"
-              className="mt-2 break-words text-3xl font-bold leading-tight tracking-tight text-ink sm:text-4xl"
+              className="break-words text-3xl font-bold leading-tight tracking-tight text-ink sm:text-4xl"
             >
               {signup.title}
             </h1>
@@ -1735,13 +1693,15 @@ export function SignupBlock({
         />
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-line bg-surface-muted/60 px-4 py-2">
-        <span className="text-sm text-ink-muted">
-          {count === 0 ? "Nobody yet" : `${count} ${count === 1 ? "entry" : "entries"}`}
-          {signup.publicEnabled && " · Public"}
-        </span>
-        {!page && <ShareButtons share={share} />}
-      </div>
+      {!page && (
+        <div className="flex flex-wrap items-center justify-between gap-x-3 border-t border-line py-1 pr-2 pl-4">
+          <span className="text-sm text-ink-muted">
+            {count === 0 ? "Nobody yet" : `${count} ${count === 1 ? "sign-up" : "sign-ups"}`}
+            {signup.publicEnabled && " · Public"}
+          </span>
+          <ShareButtons share={share} quiet />
+        </div>
+      )}
 
       {removing && (
         <ConfirmDialog
