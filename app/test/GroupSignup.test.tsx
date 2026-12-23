@@ -151,7 +151,7 @@ describe("SignupBlock", () => {
     });
   });
 
-  it("shows who added a family member's entry and offers to change it", () => {
+  it("shows who added a family member's entry and offers to change it", async () => {
     const value = signup();
     value.slots[0]!.entries[0] = {
       ...value.slots[0]!.entries[0]!,
@@ -161,8 +161,10 @@ describe("SignupBlock", () => {
       signedUpByName: "Ann Lee",
     };
     renderBlock(value);
-    expect(screen.getByText(/added by Ann Lee/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Change" })).toBeInTheDocument();
+    expect(screen.getByText("Added by Ann Lee")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Ann Lee's sign-up" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Change" }));
+    expect(screen.getByLabelText("What are you bringing?")).toHaveValue("Lasagna");
   });
 
   it("asks for no note when the organizer wants none", async () => {
@@ -181,7 +183,8 @@ describe("SignupBlock", () => {
     mine.slots[0]!.entries[0] = { ...mine.slots[0]!.entries[0]!, isMine: true, canRemove: true };
     renderBlock(mine);
     expect(screen.queryByRole("button", { name: "Sign up for Main dish" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+    await userEvent.click(screen.getByRole("button", { name: "Actions for your sign-up" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Remove" }));
     expect(apiMock).toHaveBeenCalledWith("/groups/g1/posts/p1/signup/entries/e1", {
       method: "DELETE",
       body: undefined,
@@ -232,27 +235,42 @@ describe("spots", () => {
     apiMock.mockResolvedValue({});
   });
 
-  it("draws one circle per open spot, with only the first one reachable", () => {
+  it("offers one way in per slot, however many spots are open", () => {
     const value = signup();
     value.slots[1] = { ...value.slots[1]!, capacity: 3 };
     renderBlock(value);
-    // Main dish: 3 open of 4; Dessert: 3 open of 3. One named button each.
     expect(screen.getAllByRole("button", { name: /^Sign up for/ })).toHaveLength(2);
+    expect(screen.getByText("0 of 3")).toBeInTheDocument();
     expect(screen.getByText("AL")).toBeInTheDocument();
   });
 
-  it("collapses a large slot into a meter and one open spot", () => {
+  it("offers no menu on an entry you cannot change", () => {
+    renderBlock(signup());
+    expect(screen.queryByRole("button", { name: /^Actions for/ })).not.toBeInTheDocument();
+  });
+
+  it("folds a long list, keeping your own entry in view", async () => {
     const value = signup();
-    value.slots[0] = { ...value.slots[0]!, capacity: 30, taken: 1 };
-    const { container } = renderWithProviders(
-      <SignupBlock signup={value} groupId="g1" postId="p1" canSignUp onChanged={vi.fn()} />
-    );
-    const mainRow = screen.getByText("Main dish").closest("li")!;
-    expect(within(mainRow).getByText("1 of 30")).toBeInTheDocument();
-    expect(
-      within(mainRow).getAllByRole("button", { hidden: true, name: /Sign up for Main dish/ })
-    ).toHaveLength(1);
-    expect(container.querySelectorAll("li button[tabindex='-1']").length).toBe(0);
+    const one = value.slots[0]!.entries[0]!;
+    value.slots[0] = {
+      ...value.slots[0]!,
+      capacity: 30,
+      taken: 10,
+      entries: Array.from({ length: 10 }, (_, i) => ({
+        ...one,
+        id: `e${i}`,
+        personId: `p${i}`,
+        name: `Person ${i}`,
+        isMine: i === 9,
+      })),
+    };
+    renderBlock(value);
+    expect(screen.getByText("10 of 30")).toBeInTheDocument();
+    expect(screen.getByText("Person 5")).toBeInTheDocument();
+    expect(screen.queryByText("Person 6")).not.toBeInTheDocument();
+    expect(screen.getByText("Person 9")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Show all 10" }));
+    expect(screen.getByText("Person 6")).toBeInTheDocument();
   });
 
   it("steps the quantity with − and +", async () => {
@@ -305,14 +323,24 @@ describe("spots", () => {
           id: "s1",
           date: null,
           label: "Oranges",
-          capacity: 4,
-          taken: 1,
+          capacity: 6,
+          taken: 4,
           isWriteIn: false,
           closed: false,
           entries: [
             {
               id: "e1",
               quantity: 1,
+              note: null,
+              name: null,
+              personId: null,
+              isMine: false,
+              canEdit: false,
+              canRemove: false,
+            },
+            {
+              id: "e2",
+              quantity: 3,
               note: null,
               name: null,
               personId: null,
@@ -336,7 +364,9 @@ describe("spots", () => {
         onRemove={vi.fn()}
       />
     );
-    expect(screen.getByTitle("Taken")).toBeInTheDocument();
+    expect(screen.getAllByTitle("Taken")).toHaveLength(2);
+    // How many still shows, though who does not.
+    expect(screen.getByText("×3")).toBeInTheDocument();
     // No line of text for an anonymous entry with nothing to say.
     expect(screen.queryByText("Taken")).not.toBeInTheDocument();
   });
