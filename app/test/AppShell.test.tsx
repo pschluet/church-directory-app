@@ -437,7 +437,7 @@ describe("the bottom bar", () => {
     expect(menu().querySelector(".glass-pane")).not.toBeNull();
   });
 
-  it("shows Settings as a gear, the same cog as the group card's Settings & Details", async () => {
+  it("shows Settings as a gear, the same cog as the group card's Settings & Members", async () => {
     renderShell();
     const icon = within(menu()).getByRole("link", { name: "Settings" }).querySelector("svg")!;
     // A cog is one hub circle inside a toothed outline; the sliders it replaced had two circles.

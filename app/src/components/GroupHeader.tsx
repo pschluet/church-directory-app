@@ -209,7 +209,7 @@ export function GroupHeader({
                   <span className="text-ink-muted">
                     <GearIcon className="h-5 w-5" />
                   </span>
-                  <span className="flex-1">Settings &amp; Details</span>
+                  <span className="flex-1">Settings &amp; Members</span>
                   <svg
                     aria-hidden="true"
                     viewBox="0 0 20 20"

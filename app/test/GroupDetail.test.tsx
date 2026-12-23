@@ -4391,7 +4391,7 @@ describe("GroupDetail in the phone's header", () => {
     );
     // Who is in it, under the name, whichever section is showing.
     expect(card.getByText("3 members · Public")).toBeInTheDocument();
-    expect(card.getByRole("button", { name: "Settings & Details" })).toBeInTheDocument();
+    expect(card.getByRole("button", { name: "Settings & Members" })).toBeInTheDocument();
   });
 
   it("has no band of colour crossing it as it opens", async () => {
@@ -4494,13 +4494,13 @@ describe("GroupDetail in the phone's header", () => {
     await waitFor(() => expect(card).toHaveAttribute("data-open", "false"));
   });
 
-  it("opens the group's sheet from Settings & Details, a gear", async () => {
+  it("opens the group's sheet from Settings & Members, a gear", async () => {
     stub();
     renderInShell();
     await userEvent.click(await slot().findByRole("button", { name: /Youth Group/ }));
     const card = await screen.findByRole("dialog", { name: "Youth Group menu" });
 
-    const row = within(card).getByRole("button", { name: "Settings & Details" });
+    const row = within(card).getByRole("button", { name: "Settings & Members" });
     expect(row.querySelector("svg circle")).not.toBeNull();
     await userEvent.click(row);
 
