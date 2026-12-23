@@ -1,8 +1,8 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi, afterEach, beforeEach } from "vitest";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
-import { renderWithProviders, chooseOption } from "./utils";
+import { SlotHost, atDesktopWidth, chooseOption, renderWithProviders, scrollPageTo } from "./utils";
 import type { FamilyDto, FamilyMemberDto, MeDto, UpcomingDatesDto } from "@shared";
 import { FamilyDetail } from "../src/pages/FamilyDetail";
 
@@ -100,9 +100,11 @@ function respondWith(family: FamilyDto, dates: UpcomingDatesDto = NO_DATES) {
 
 function renderPage() {
   return renderWithProviders(
-    <Routes>
-      <Route path="/families/:id" element={<FamilyDetail />} />
-    </Routes>,
+    <SlotHost>
+      <Routes>
+        <Route path="/families/:id" element={<FamilyDetail />} />
+      </Routes>
+    </SlotHost>,
     { initialEntries: ["/families/fam-1"] }
   );
 }
@@ -163,6 +165,45 @@ describe("FamilyDetail", () => {
   });
 
   // -------------------------------------------------------------------------
+  describe("the phone header", () => {
+    afterEach(() => {
+      scrollPageTo(0);
+      vi.restoreAllMocks();
+    });
+
+    it("keeps the family menu in the glass row, scrolled or not", async () => {
+      renderPage();
+      const row = await screen.findByTestId("header-slot");
+      const menu = await within(row).findByRole("button", { name: "Family actions" });
+      expect(screen.getAllByRole("button", { name: "Family actions" })).toEqual([menu]);
+
+      scrollPageTo(200);
+      expect(screen.getByTestId("collapsed-header")).toHaveAttribute("data-shown", "true");
+      expect(within(row).getByText("2 members")).toBeInTheDocument();
+      expect(menu).toBeInTheDocument();
+    });
+
+    it("collapses asking to join into an icon that sends the same request", async () => {
+      respondWith(buildFamily({ canEdit: false, isMember: false }));
+      renderPage();
+      const icons = await screen.findByTestId("collapsed-actions");
+      expect(icons).toHaveAttribute("inert");
+
+      scrollPageTo(200);
+      expect(icons).not.toHaveAttribute("inert");
+      await userEvent.click(within(icons).getByRole("button", { name: "Ask to join this family" }));
+      expect(api).toHaveBeenCalledWith("/families/fam-1/join-requests", { method: "POST" });
+    });
+
+    it("leaves the menu by the title from md up", async () => {
+      atDesktopWidth();
+      renderPage();
+      const menu = await screen.findByRole("button", { name: "Family actions" });
+      expect(screen.getByTestId("header-slot")).not.toContainElement(menu);
+    });
+  });
+
+  // -------------------------------------------------------------------------
   describe("the family menu", () => {
     it("keeps every management action behind one button", async () => {
       renderPage();
@@ -192,9 +233,7 @@ describe("FamilyDetail", () => {
       respondWith(buildFamily({ canEdit: false, isMember: false }));
       renderPage();
 
-      expect(
-        await screen.findByRole("button", { name: /ask to join this family/i })
-      ).toBeInTheDocument();
+      expect(await screen.findByText("Ask to join this family")).toBeInTheDocument();
       expect(screen.queryByText(/you have asked to join/i)).not.toBeInTheDocument();
     });
 
@@ -225,9 +264,7 @@ describe("FamilyDetail", () => {
       });
       renderPage();
 
-      await userEvent.click(
-        await screen.findByRole("button", { name: /ask to join this family/i })
-      );
+      await userEvent.click(await screen.findByText("Ask to join this family"));
 
       expect(await screen.findByText("Waiting for approval")).toBeInTheDocument();
       expect(screen.getByText(/you have asked to join this family/i)).toBeInTheDocument();

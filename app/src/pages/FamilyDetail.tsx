@@ -7,6 +7,8 @@ import { qk } from "../lib/queryKeys";
 import { todayIso } from "../lib/format";
 import { useMe } from "../context/MeContext";
 import { FamilyMemberList } from "../components/FamilyMemberList";
+import { JoinIcon } from "../components/navIcons";
+import { HEADER_MENU, ICON } from "../components/PhoneHeading";
 import { PersonPicker, type PickedPerson } from "../components/PersonPicker";
 import { usePhotoPicker } from "../components/usePhotoPicker";
 import { FamilyPhoto } from "../components/FamilyPhoto";
@@ -246,58 +248,86 @@ export function FamilyDetail() {
         .filter((m): m is FamilyMemberDto => Boolean(m))
     : family.members;
 
+  const memberCount = `${family.members.length} ${
+    family.members.length === 1 ? "member" : "members"
+  }`;
+
+  const menuItems = (
+    <>
+      <MenuItem onSelect={photoPicker.open}>
+        {family.thumbUrl ? "Change photo" : "Add a photo"}
+      </MenuItem>
+      {family.thumbUrl && (
+        <MenuItem danger onSelect={() => void attachPhoto(null)}>
+          Remove photo
+        </MenuItem>
+      )}
+      <MenuItem onSelect={() => setAddingMember(true)}>Create a new person</MenuItem>
+      <MenuItem onSelect={() => setAddingExisting(true)}>Add an existing person</MenuItem>
+      <MenuItem
+        onSelect={() => {
+          setName(family.name);
+          setRenaming(true);
+        }}
+      >
+        Rename family
+      </MenuItem>
+      <MenuItem danger onSelect={() => setConfirmingDelete(true)}>
+        Delete family
+      </MenuItem>
+    </>
+  );
+
+  /*
+   * Not in the menu: for someone who is not in this family, this is the whole
+   * reason they opened the page.
+   */
+  const outsider = !family.isMember && !family.canEdit && Boolean(myPersonId);
+  const canAskToJoin = outsider && !family.myPendingJoinRequestId;
+  const joining = canAskToJoin ? (
+    <Button onClick={() => void requestToJoin()} disabled={busy}>
+      Ask to join this family
+    </Button>
+  ) : outsider ? (
+    // Not a disabled button: that keeps a control in the way that says nothing
+    // back, and drops out of the tab order with no accessible reason why.
+    <Badge tone="accent">Waiting for approval</Badge>
+  ) : null;
+
   return (
     <>
       <PageHeading
         title={family.name}
-        subtitle={`${family.members.length} ${family.members.length === 1 ? "member" : "members"}`}
+        subtitle={memberCount}
         // The only action here is a three-dots menu, which does not deserve a
         // row of its own on a phone.
         compactActions={family.canEdit}
         actions={
           <>
-            {family.canEdit && (
-              <MenuButton label="Family actions">
-                <MenuItem onSelect={photoPicker.open}>
-                  {family.thumbUrl ? "Change photo" : "Add a photo"}
-                </MenuItem>
-                {family.thumbUrl && (
-                  <MenuItem danger onSelect={() => void attachPhoto(null)}>
-                    Remove photo
-                  </MenuItem>
-                )}
-                <MenuItem onSelect={() => setAddingMember(true)}>Create a new person</MenuItem>
-                <MenuItem onSelect={() => setAddingExisting(true)}>Add an existing person</MenuItem>
-                <MenuItem
-                  onSelect={() => {
-                    setName(family.name);
-                    setRenaming(true);
-                  }}
-                >
-                  Rename family
-                </MenuItem>
-                <MenuItem danger onSelect={() => setConfirmingDelete(true)}>
-                  Delete family
-                </MenuItem>
-              </MenuButton>
-            )}
-            {/* Not in the menu: for someone who is not in this family, this is
-                the whole reason they opened the page. */}
-            {!family.isMember &&
-              !family.canEdit &&
-              myPersonId &&
-              (family.myPendingJoinRequestId ? (
-                // Not a disabled button: that keeps a control in the way that
-                // says nothing back, and drops out of the tab order with no
-                // accessible reason why.
-                <Badge tone="accent">Waiting for approval</Badge>
-              ) : (
-                <Button onClick={() => void requestToJoin()} disabled={busy}>
-                  Ask to join this family
-                </Button>
-              ))}
+            {family.canEdit && <MenuButton label="Family actions">{menuItems}</MenuButton>}
+            {joining}
           </>
         }
+        phone={{
+          controls: joining,
+          collapsedSubtitle: memberCount,
+          collapsedActions: canAskToJoin
+            ? [
+                {
+                  label: "Ask to join this family",
+                  icon: <JoinIcon className={ICON} />,
+                  tone: "solid",
+                  onSelect: () => void requestToJoin(),
+                  disabled: busy,
+                },
+              ]
+            : [],
+          menu: family.canEdit && (
+            <MenuButton label="Family actions" {...HEADER_MENU}>
+              {menuItems}
+            </MenuButton>
+          ),
+        }}
       />
 
       {/* The file input and the cropper, with no control of their own: the photo

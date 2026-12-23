@@ -20,8 +20,7 @@ import { AddressLink } from "../components/AddressLink";
 import { usePhotoPicker } from "../components/usePhotoPicker";
 import { SpecialDateForm } from "../components/SpecialDateForm";
 import { PersonPicker, type PickedPerson } from "../components/PersonPicker";
-import { GlassPane } from "../components/GlassPane";
-import { CollapsedHeader } from "../components/PhoneHeading";
+import { CollapsedHeader, HEADER_MENU } from "../components/PhoneHeading";
 import {
   Badge,
   Button,
@@ -348,25 +347,7 @@ export function PersonDetail() {
    * may edit. By the name from `md` up, and beside the bell on a phone.
    */
   const menu = (
-    <MenuButton
-      label={`Actions for ${name}`}
-      {...(wide
-        ? { className: "shrink-0" }
-        : {
-            buttonClassName:
-              "relative isolate inline-flex h-12 w-12 items-center justify-center rounded-full text-ink transition hover:text-primary",
-            trigger: (
-              <>
-                <GlassPane />
-                <svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5 fill-current">
-                  <circle cx="10" cy="4" r="1.75" />
-                  <circle cx="10" cy="10" r="1.75" />
-                  <circle cx="10" cy="16" r="1.75" />
-                </svg>
-              </>
-            ),
-          })}
-    >
+    <MenuButton label={`Actions for ${name}`} {...(wide ? { className: "shrink-0" } : HEADER_MENU)}>
       {person.canEdit && (
         <>
           <MenuItem onSelect={photoPicker.open}>

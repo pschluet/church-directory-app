@@ -39,7 +39,25 @@ export interface PhoneHeadingOptions {
   collapsedSubtitle?: ReactNode;
   /** The controls again, as icons, in the order they stand beside the bell. */
   collapsedActions?: HeaderAction[];
+  /** A three-dots menu (see `HEADER_MENU`), beside the bell scrolled or not. */
+  menu?: ReactNode;
 }
+
+/** What makes a `MenuButton` a round glass one, to stand beside the bell. */
+export const HEADER_MENU = {
+  buttonClassName:
+    "relative isolate inline-flex h-12 w-12 items-center justify-center rounded-full text-ink transition hover:text-primary",
+  trigger: (
+    <>
+      <GlassPane />
+      <svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5 fill-current">
+        <circle cx="10" cy="4" r="1.75" />
+        <circle cx="10" cy="10" r="1.75" />
+        <circle cx="10" cy="16" r="1.75" />
+      </svg>
+    </>
+  ),
+};
 
 /** How far the page scrolls before the large title has gone. */
 const COLLAPSE_AFTER = 36;
@@ -255,7 +273,9 @@ export function PhoneHeading({
     <header className="mb-5 -mt-[var(--app-header-overlap)] pt-[calc(env(safe-area-inset-top)+0.375rem)]">
       <div
         ref={rowRef}
-        className="flex min-h-14 flex-col justify-center pl-[var(--app-header-start)] pr-14"
+        className={`flex min-h-14 flex-col justify-center pl-[var(--app-header-start)] ${
+          options.menu ? "pr-28" : "pr-14"
+        }`}
       >
         {!below.title && heading}
         {!below.subtitle && line}
@@ -268,7 +288,9 @@ export function PhoneHeading({
         title={title}
         subtitle={options.collapsedSubtitle}
         actions={options.collapsedActions}
-      />
+      >
+        {options.menu}
+      </CollapsedHeader>
     </header>
   );
 }
