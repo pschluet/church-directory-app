@@ -58,6 +58,13 @@ import {
   updateSignup,
   updateSignupEntry,
 } from "../services/group-signups";
+import {
+  isFeedbackEmoji,
+  loadFeedbackChannel,
+  loadFeedbackSessions,
+  sendFeedbackThread,
+  setFeedbackChannel,
+} from "../services/group-feedback";
 import { clearTyping, loadActivityAt, loadTypingNames, markTyping } from "../services/group-live";
 import {
   loadGroupNotificationDefault,
@@ -78,6 +85,7 @@ import { messagePath, withArrival } from "../notification-links";
 import { sendToUsers, type PushPayload } from "../services/push";
 import {
   groupCreateSchema,
+  groupFeedbackChannelSchema,
   groupParishWideSchema,
   groupMemberAddSchema,
   groupNotificationPrefUpdateSchema,
@@ -378,6 +386,7 @@ routes.get("/:id", async (c) => {
     pendingJoinRequestId: pendingJoinRequestId?.id ?? null,
     pinned: pin !== null,
     organizationId: group.organization_id,
+    feedbackChannel: caller.isSuperAdmin ? await loadFeedbackChannel(db, id) : null,
     postingRestricted: group.posting_restricted,
     invitesRestricted: group.invites_restricted,
     repliesRestricted: group.replies_restricted,
@@ -480,6 +489,29 @@ routes.post("/:id/parish-wide", async (c) => {
     changes: { from: group.parish_wide, to: parishWide },
   });
   return c.json({ parishWide });
+});
+
+/** Super admins only: it decides whose words are sent to Claude. */
+routes.post("/:id/feedback-channel", requireRole("SUPER_ADMIN"), async (c) => {
+  const caller = c.get("caller");
+  const db = c.get("db");
+  const organizationId = requireOrganizationId(c);
+  const id = uuidSchema.parse(c.req.param("id"));
+  const { enabled } = groupFeedbackChannelSchema.parse(await c.req.json());
+
+  const group = await loadGroupRow(db, id, organizationId);
+  if (enabled && group.archived_at) {
+    throw new HTTPException(409, { message: "This group is archived" });
+  }
+
+  await setFeedbackChannel(db, id, enabled);
+  await audit(db, caller, {
+    action: "group.setFeedbackChannel",
+    entityType: "group",
+    entityId: id,
+    changes: { enabled },
+  });
+  return c.json(await loadFeedbackChannel(db, id));
 });
 
 routes.post("/:id/settings", async (c) => {
@@ -1054,6 +1086,17 @@ routes.get("/:id/posts/:postId/replies", async (c) => {
 
   const replies: GroupPostDto[] = rows.map((row) => toGroupPostDto(row, access, caller.personId));
   return c.json({ replies });
+});
+
+/** The Claude sessions a thread was sent to. Super admins only, links and all. */
+routes.get("/:id/posts/:postId/feedback-sessions", requireRole("SUPER_ADMIN"), async (c) => {
+  const db = c.get("db");
+  const organizationId = requireOrganizationId(c);
+  const id = uuidSchema.parse(c.req.param("id"));
+  const postId = uuidSchema.parse(c.req.param("postId"));
+
+  await loadGroupRow(db, id, organizationId);
+  return c.json({ sessions: await loadFeedbackSessions(db, id, postId) });
 });
 
 routes.get("/:id/files", async (c) => {
@@ -2047,7 +2090,13 @@ routes.delete("/:id/posts/:postId/signup/entries/:entryId", async (c) => {
  */
 async function reactionWrite(
   c: Context<AppEnv>,
-  write: (ctx: { db: Queryable; postId: string; appUserId: string; emoji: string }) => Promise<void>
+  write: (ctx: {
+    db: Queryable;
+    groupId: string;
+    postId: string;
+    appUserId: string;
+    emoji: string;
+  }) => Promise<void>
 ) {
   const caller = c.get("caller");
   const db = c.get("db");
@@ -2066,14 +2115,14 @@ async function reactionWrite(
   if (!row) throw new HTTPException(404, { message: "Post not found" });
   if (row.deleted_at) throw new HTTPException(409, { message: "That post was deleted" });
 
-  await write({ db, postId, appUserId: caller.appUserId, emoji: parsedEmoji.data });
+  await write({ db, groupId: id, postId, appUserId: caller.appUserId, emoji: parsedEmoji.data });
 
   const updated = await loadGroupPostRow(db, caller.appUserId, postId, id);
   return c.json(toGroupPostDto(updated!, access, caller.personId));
 }
 
 routes.put("/:id/posts/:postId/reactions/:emoji", (c) =>
-  reactionWrite(c, async ({ db, postId, appUserId, emoji }) => {
+  reactionWrite(c, async ({ db, groupId, postId, appUserId, emoji }) => {
     // The cap is on *different* emoji: adding to a pill that exists is always fine.
     const existing = await db.query<{ emoji: string }>(
       "select distinct emoji from group_post_reactions where post_id = $1",
@@ -2085,12 +2134,30 @@ routes.put("/:id/posts/:postId/reactions/:emoji", (c) =>
         message: `A post can have at most ${REACTION_MAX_EMOJI} different reactions`,
       });
     }
-    await db.query(
+    const { rows: added } = await db.query(
       `insert into group_post_reactions (post_id, app_user_id, emoji)
        values ($1, $2, $3)
-       on conflict do nothing`,
+       on conflict do nothing
+       returning post_id`,
       [postId, appUserId, emoji]
     );
+
+    // Only a reaction that was not there before counts, so a repeated request
+    // cannot send a thread twice.
+    const caller = c.get("caller");
+    if (added.length > 0 && caller.isSuperAdmin && isFeedbackEmoji(emoji)) {
+      const outcome = await sendFeedbackThread(db, { groupId, postId, appUserId });
+      if (outcome) {
+        // Parish administrators read the audit log: say that it was sent, and
+        // nothing about the session or the thread.
+        await audit(db, caller, {
+          action: "group.sendFeedback",
+          entityType: "group",
+          entityId: groupId,
+          changes: { outcome },
+        });
+      }
+    }
   })
 );
 

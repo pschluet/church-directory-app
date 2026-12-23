@@ -133,9 +133,35 @@ function readMapsConfig(): { browserKey: string; serverKey: string } {
   return { browserKey: browserKey.trim(), serverKey: serverKey.trim() };
 }
 
+/**
+ * The Claude Code routine feedback threads are sent to (see "Set up the
+ * feedback channel" in the README). Neither is a supported state; one without
+ * the other could never start a session, so it is refused here.
+ */
+function readClaudeRoutineConfig(): { id: string; token: string } {
+  const id = (
+    app.node.tryGetContext("claudeRoutineId") ??
+    process.env.CLAUDE_ROUTINE_ID ??
+    ""
+  ).trim();
+  const token = (
+    app.node.tryGetContext("claudeRoutineToken") ??
+    process.env.CLAUDE_ROUTINE_TOKEN ??
+    ""
+  ).trim();
+  if (Boolean(id) !== Boolean(token)) {
+    throw new Error(
+      `The Claude routine is half-configured: ${id ? "CLAUDE_ROUTINE_TOKEN" : "CLAUDE_ROUTINE_ID"} ` +
+        "must be set alongside the other. Set both or neither."
+    );
+  }
+  return { id, token };
+}
+
 const photoKeys = readPhotoKeys();
 const pushKeys = readPushKeys();
 const maps = readMapsConfig();
+const claudeRoutine = readClaudeRoutineConfig();
 
 new ChurchDirectoryStack(app, "ChurchDirectoryStack", {
   env: { account, region },
@@ -154,6 +180,8 @@ new ChurchDirectoryStack(app, "ChurchDirectoryStack", {
   vapidSubject: "mailto:no-reply@pauldev.io",
   mapsBrowserKey: maps.browserKey,
   mapsServerKey: maps.serverKey,
+  claudeRoutineId: claudeRoutine.id,
+  claudeRoutineToken: claudeRoutine.token,
 });
 
 // Every resource is tagged so this project's cost can be tracked on its own.

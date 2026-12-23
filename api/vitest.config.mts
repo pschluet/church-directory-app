@@ -26,6 +26,9 @@ export default defineConfig({
       PUSH_MODE: "local",
       // Without this every suite that saves an address would call Google.
       GEOCODING_MODE: "local",
+      // Pinned empty so no suite can ever start a real Claude session.
+      CLAUDE_ROUTINE_ID: "",
+      CLAUDE_ROUTINE_TOKEN: "",
       COGNITO_MODE: "local",
       EMAIL_MODE: "local",
       PHOTOS_BUCKET: "test-photos-bucket",

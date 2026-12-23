@@ -7,6 +7,7 @@ import { authMiddleware, type AppEnv } from "./auth";
 import { assertPhotoCookieConfig } from "./photo-cookies";
 import { assertPushConfig } from "./services/push";
 import { assertGeocodingConfig } from "./services/geocoding";
+import { assertClaudeRoutineConfig } from "./services/claude-routine";
 import { db as defaultDb, type Queryable } from "./db";
 import { requireGroupGuidelinesAgreement } from "./services/group-guidelines";
 import meRoutes from "./routes/me";
@@ -63,6 +64,8 @@ export function createApp(queryable?: Queryable) {
   // a browser key with no server key behind it -- a map that loads and then
   // never places anybody on it.
   assertGeocodingConfig();
+  // Optional too: only half a Claude routine is an error.
+  assertClaudeRoutineConfig();
 
   const app = new Hono<AppEnv>();
 

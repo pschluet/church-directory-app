@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import type {
   GroupDto,
   GroupEventRsvpDto,
+  GroupFeedbackSessionDto,
   GroupFileDto,
   GroupMemberDto,
   GroupPostAttachmentDto,
@@ -76,7 +77,12 @@ vi.mock("../src/components/EmojiPickerPanel", () => ({
   ),
 }));
 
-const adminState = { isAdmin: false, isFriendListSender: false, friendsListCount: 0 };
+const adminState = {
+  isAdmin: false,
+  isSuperAdmin: false,
+  isFriendListSender: false,
+  friendsListCount: 0,
+};
 const reloadMe = vi.fn(async () => undefined);
 
 vi.mock("../src/context/MeContext", () => ({
@@ -86,6 +92,7 @@ vi.mock("../src/context/MeContext", () => ({
       person: { id: "person-me", firstName: "Me", lastName: "Myself" },
     } as unknown as MeDto,
     isAdmin: adminState.isAdmin,
+    isSuperAdmin: adminState.isSuperAdmin,
     // As MeContext derives it: an administrator may, and so may a sender.
     canSendToFriends: adminState.isAdmin || adminState.isFriendListSender,
     friendsListCount: adminState.friendsListCount,
@@ -127,6 +134,7 @@ function group(overrides: Partial<GroupDto> = {}): GroupDto {
     pinned: false,
     parishWide: false,
     organizationId: "org-1",
+    feedbackChannel: null,
     postingRestricted: false,
     invitesRestricted: false,
     repliesRestricted: false,
@@ -216,6 +224,8 @@ interface Stub {
   files?: GroupFileDto[];
   /** A thread's root and its replies (oldest first), for the thread page. */
   thread?: { root: GroupPostDto; replies: GroupPostDto[] };
+  /** The Claude sessions that thread was sent to. */
+  sessions?: GroupFeedbackSessionDto[];
   typing?: string[];
   /** Newest-first pages, as the API returns them. */
   pages?: { posts: GroupPostDto[]; nextCursor: { createdAt: string; id: string } | null }[];
@@ -228,6 +238,7 @@ function stub({
   pages = [{ posts: [], nextCursor: null }],
   typing = [],
   thread,
+  sessions = [],
   files = [],
   groups = [],
 }: Stub = {}) {
@@ -240,6 +251,8 @@ function stub({
       if (path === `/groups/g1/posts/${thread.root.id}`) return Promise.resolve(thread.root);
       if (path === `/groups/g1/posts/${thread.root.id}/replies`)
         return Promise.resolve({ replies: thread.replies });
+      if (path === `/groups/g1/posts/${thread.root.id}/feedback-sessions`)
+        return Promise.resolve({ sessions });
       const reply = thread.replies.find((r) => path === `/groups/g1/posts/${r.id}`);
       if (reply) return Promise.resolve(reply);
     }
@@ -328,11 +341,116 @@ describe("GroupDetail", () => {
   beforeEach(() => {
     apiMock.mockReset();
     adminState.isAdmin = false;
+    adminState.isSuperAdmin = false;
     adminState.isFriendListSender = false;
     adminState.friendsListCount = 0;
     pickerOverride.value = null;
     seq = 0;
     resetRecentReactions();
+  });
+
+  describe("feedback channel", () => {
+    const openSettings = async () => {
+      await userEvent.click(await screen.findByRole("button", { name: /3 members/ }));
+      await screen.findByText("Group settings");
+    };
+
+    it("lets a super admin turn it on, and says what 👀 does", async () => {
+      adminState.isSuperAdmin = true;
+      stub({
+        group: group({ canModerate: true, feedbackChannel: { since: null, configured: true } }),
+      });
+      renderPage();
+      await openSettings();
+      expect(screen.getByText(/send its whole thread to Claude/)).toBeInTheDocument();
+      expect(screen.queryByText(/not set up on this site/)).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("button", { name: "Make a feedback channel" }));
+      await userEvent.click(screen.getByRole("button", { name: "Make it one" }));
+      await waitFor(() =>
+        expect(apiMock).toHaveBeenCalledWith("/groups/g1/feedback-channel", {
+          method: "POST",
+          body: { enabled: true },
+        })
+      );
+    });
+
+    it("warns when there is no Claude to send to", async () => {
+      adminState.isSuperAdmin = true;
+      stub({
+        group: group({
+          canModerate: true,
+          feedbackChannel: { since: "2026-10-01T10:00:00.000Z", configured: false },
+        }),
+      });
+      renderPage();
+      await openSettings();
+      expect(screen.getByText(/not set up on this site/)).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Stop being a feedback channel" })
+      ).toBeInTheDocument();
+    });
+
+    it("is not mentioned to any other admin", async () => {
+      adminState.isAdmin = true;
+      stub({ group: group({ canModerate: true }) });
+      renderPage();
+      await openSettings();
+      expect(screen.queryByText("Feedback channel")).not.toBeInTheDocument();
+    });
+
+    const session = (
+      overrides: Partial<GroupFeedbackSessionDto> = {}
+    ): GroupFeedbackSessionDto => ({
+      id: "s1",
+      status: "STARTED",
+      sessionUrl: "https://claude.ai/code/session_1",
+      error: null,
+      createdAt: "2026-10-09T10:05:00.000Z",
+      ...overrides,
+    });
+    const thread = () => ({
+      root: post({ id: "root-1", body: "The map is blank" }),
+      replies: [
+        post({ body: "Before", parentPostId: "root-1", createdAt: "2026-10-09T10:01:00.000Z" }),
+        post({ body: "After", parentPostId: "root-1", createdAt: "2026-10-09T10:09:00.000Z" }),
+      ],
+    });
+
+    it("shows a super admin the session where it falls among the replies, uncounted", async () => {
+      adminState.isSuperAdmin = true;
+      stub({ thread: thread(), sessions: [session()] });
+      renderPage("/groups/g1/threads/root-1");
+      const link = await screen.findByRole("link", { name: "Open Claude session" });
+      expect(link).toHaveAttribute("href", "https://claude.ai/code/session_1");
+      expect(screen.getByText(/Only super admins can see this/)).toBeInTheDocument();
+      expect(screen.getByText("2 replies")).toBeInTheDocument();
+      const text = screen.getByRole("log").textContent ?? "";
+      expect(text.indexOf("Before")).toBeLessThan(text.indexOf("Open Claude session"));
+      expect(text.indexOf("Open Claude session")).toBeLessThan(text.indexOf("After"));
+    });
+
+    it("says a session may exist when the outcome is unknown", async () => {
+      adminState.isSuperAdmin = true;
+      stub({
+        thread: thread(),
+        sessions: [session({ status: "FAILED", sessionUrl: null, error: "unknown" })],
+      });
+      renderPage("/groups/g1/threads/root-1");
+      expect(await screen.findByText(/A session may have started anyway/)).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "Open Claude session" })).not.toBeInTheDocument();
+    });
+
+    it("never asks for sessions on anyone else's behalf", async () => {
+      adminState.isAdmin = true;
+      stub({ thread: thread(), sessions: [session()] });
+      renderPage("/groups/g1/threads/root-1");
+      await screen.findByText("After");
+      expect(screen.queryByText(/Only super admins/)).not.toBeInTheDocument();
+      expect(apiMock.mock.calls.some(([path]) => String(path).endsWith("/feedback-sessions"))).toBe(
+        false
+      );
+    });
   });
 
   describe("marking the group read on open", () => {

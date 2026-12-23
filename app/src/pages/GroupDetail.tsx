@@ -30,6 +30,7 @@ import {
   groupVisibilityLabel,
   type GroupDto,
   type GroupEventRsvpDto,
+  type GroupFeedbackSessionDto,
   type GroupFileDto,
   type GroupJoinRequestDto,
   type GroupMemberDto,
@@ -83,6 +84,7 @@ import {
   useGroupReactionToggle,
 } from "../components/Reactions";
 import { isEmojiOnly } from "../lib/emoji";
+import { FeedbackChannelSettings, FeedbackSessionCard } from "../components/GroupFeedback";
 import { eventShareUrl } from "../lib/eventShare";
 import { downloadEventFlyer } from "../lib/eventFlyer";
 import { downloadEventIcs } from "../lib/ics";
@@ -1463,7 +1465,7 @@ function ThreadView({
   onReport: (post: GroupPostDto) => void;
   onChanged: () => Promise<unknown>;
 }) {
-  const { organizationId } = useMe();
+  const { organizationId, isSuperAdmin } = useMe();
   const location = useLocation();
   // Set by "Reply" in a message's menu; a plain tap on the reply count leaves it
   // off, so a phone's keyboard does not open unasked.
@@ -1488,6 +1490,21 @@ function ThreadView({
       root?.kind !== "EVENT" &&
       root?.kind !== "SIGNUP"
   );
+
+  // Asked for even after the channel is switched off, so old links stay.
+  const sessionsQuery = useQuery({
+    queryKey: qk.groupFeedbackSessions(organizationId, groupId, postId),
+    queryFn: ({ signal }) =>
+      api<{ sessions: GroupFeedbackSessionDto[] }>(
+        `/groups/${groupId}/posts/${postId}/feedback-sessions`,
+        { signal }
+      ),
+    enabled: isSuperAdmin && root?.parentPostId === null && root.kind === "MESSAGE",
+    // A send that died is only known by its age, which moves no live stamp.
+    refetchInterval: (query) =>
+      query.state.data?.sessions.some((s) => s.status === "PENDING") ? 5_000 : false,
+  });
+  const sessions = isSuperAdmin ? sessionsQuery.data?.sessions : undefined;
 
   usePageScrollLock();
   const paneRef = useRef<HTMLDivElement>(null);
@@ -1538,7 +1555,7 @@ function ThreadView({
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (el && atBottom.current) el.scrollTop = el.scrollHeight;
-  }, [paneHeight]);
+  }, [paneHeight, sessions]);
 
   if (rootQuery.isPending) return <Spinner label="Loading the thread" />;
   if (rootQuery.error || !root) {
@@ -1647,6 +1664,7 @@ function ThreadView({
             )}
             <ReplyList
               items={items}
+              sessions={sessions}
               group={group}
               groupId={groupId}
               now={now}
@@ -1708,8 +1726,26 @@ export function useThreadReplies(groupId: string, postId: string, now: Date, ena
   return { repliesQuery, replies, items };
 }
 
+type ReplyItem = ChatItem | { type: "session"; key: string; session: GroupFeedbackSessionDto };
+
+/**
+ * Each session goes before the first reply newer than it, or before that
+ * reply's day divider when it opens a day.
+ */
+function placeSessions(items: ChatItem[], sessions: GroupFeedbackSessionDto[]): ReplyItem[] {
+  const placed: ReplyItem[] = [...items];
+  for (const session of sessions) {
+    let at = placed.findIndex((i) => i.type === "post" && i.post.createdAt > session.createdAt);
+    if (at === -1) at = placed.length;
+    else if (placed[at - 1]?.type === "divider") at -= 1;
+    placed.splice(at, 0, { type: "session", key: `session-${session.id}`, session });
+  }
+  return placed;
+}
+
 export function ReplyList({
   items,
+  sessions = [],
   group,
   groupId,
   now,
@@ -1721,6 +1757,8 @@ export function ReplyList({
   parentKind,
 }: {
   items: ChatItem[];
+  /** Claude sessions this thread was sent to, shown where they fall in time. Super admins only. */
+  sessions?: GroupFeedbackSessionDto[];
   /** What the replies hang off: a message's thread or an event's page. */
   parentKind: GroupPostKind;
   group: GroupDto;
@@ -1734,8 +1772,10 @@ export function ReplyList({
 }) {
   return (
     <ol>
-      {items.map((item) =>
-        item.type === "divider" ? (
+      {placeSessions(items, sessions).map((item) =>
+        item.type === "session" ? (
+          <FeedbackSessionCard key={item.key} session={item.session} />
+        ) : item.type === "divider" ? (
           <li
             key={item.key}
             data-day-divider=""
@@ -5263,6 +5303,14 @@ function AdminSettingsPanel({
             {group.parishWide ? "Stop being parish wide" : "Make parish wide"}
           </Button>
         </div>
+      )}
+
+      {group.feedbackChannel && (group.feedbackChannel.since || !group.archivedAt) && (
+        <FeedbackChannelSettings
+          groupId={groupId}
+          channel={group.feedbackChannel}
+          onChanged={onChanged}
+        />
       )}
 
       <div className="flex flex-wrap gap-2 border-t border-line pt-4">

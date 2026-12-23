@@ -268,6 +268,8 @@ export const AUDIT_ACTIONS = [
   "group.update",
   "group.convertVisibility",
   "group.setParishWide",
+  "group.setFeedbackChannel",
+  "group.sendFeedback",
   "group.archive",
   "group.delete",
   "group.addMember",
@@ -343,6 +345,8 @@ const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   "group.update": "Group edited",
   "group.convertVisibility": "Group visibility changed",
   "group.setParishWide": "Group parish-wide setting changed",
+  "group.setFeedbackChannel": "Group feedback channel setting changed",
+  "group.sendFeedback": "Feedback sent to Claude",
   "group.archive": "Group archived",
   "group.delete": "Group deleted",
   "group.addMember": "Group member added",
@@ -1294,6 +1298,9 @@ export type GroupUpdate = z.infer<typeof groupUpdateSchema>;
 
 export const groupParishWideSchema = z.object({ parishWide: z.boolean() });
 
+/** Super admins only. */
+export const groupFeedbackChannelSchema = z.object({ enabled: z.boolean() });
+
 export const groupVisibilityChangeSchema = z.object({ visibility: groupVisibilitySchema });
 export type GroupVisibilityChange = z.infer<typeof groupVisibilityChangeSchema>;
 
@@ -1684,8 +1691,28 @@ export interface GroupSummaryDto {
   parishWide: boolean;
 }
 
+/** A group's feedback channel setting -- see services/group-feedback.ts. */
+export interface GroupFeedbackChannelDto {
+  /** Only threads started after this are sent. Null when it is not a feedback channel. */
+  since: string | null;
+  /** False when this deployment has no Claude routine to send to. */
+  configured: boolean;
+}
+
+/** One attempt to send a thread to Claude. Super admins only. */
+export interface GroupFeedbackSessionDto {
+  id: string;
+  status: "PENDING" | "STARTED" | "FAILED";
+  sessionUrl: string | null;
+  /** Null unless it failed. "unknown" means a session may have started anyway. */
+  error: "not_configured" | "rejected" | "rate_limited" | "unknown" | null;
+  createdAt: string;
+}
+
 export interface GroupDto extends GroupSummaryDto {
   organizationId: string;
+  /** Null for everybody but a super admin, who is the only one told it exists. */
+  feedbackChannel: GroupFeedbackChannelDto | null;
   postingRestricted: boolean;
   invitesRestricted: boolean;
   repliesRestricted: boolean;
