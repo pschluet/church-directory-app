@@ -48,6 +48,8 @@ describe("ChurchDirectoryStack", () => {
       vapidSubject: "mailto:no-reply@example.com",
       mapsBrowserKey: "test-maps-browser-key",
       mapsServerKey: "test-maps-server-key",
+      claudeRoutineId: "test-routine-id",
+      claudeRoutineToken: "test-routine-token",
     });
     cdk.Tags.of(app).add("Project", "all-saints");
     template = Template.fromStack(stack);
@@ -375,6 +377,22 @@ describe("ChurchDirectoryStack", () => {
             GOOGLE_MAPS_SERVER_KEY: "test-maps-server-key",
           }),
         },
+      });
+    });
+
+    it("hands the Claude routine to the API and to nothing else", () => {
+      const functions = template.findResources("AWS::Lambda::Function", {
+        Properties: {
+          Environment: { Variables: Match.objectLike({ CLAUDE_ROUTINE_TOKEN: Match.anyValue() }) },
+        },
+      });
+      const variables = Object.values(functions).map((fn) => fn.Properties.Environment.Variables);
+      expect(variables).toHaveLength(1);
+      expect(variables[0]).toMatchObject({
+        CLAUDE_ROUTINE_ID: "test-routine-id",
+        CLAUDE_ROUTINE_TOKEN: "test-routine-token",
+        // Only the API holds this one, so this is the API.
+        GOOGLE_MAPS_BROWSER_KEY: "test-maps-browser-key",
       });
     });
 

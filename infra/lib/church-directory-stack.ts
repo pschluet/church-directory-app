@@ -97,6 +97,14 @@ export interface ChurchDirectoryStackProps extends StackProps {
    */
   readonly mapsBrowserKey: string;
   readonly mapsServerKey: string;
+  /**
+   * The Claude Code routine a feedback channel sends threads to. Both empty
+   * when there is none, which is a supported state: the reaction is then only
+   * a reaction, and the thread says why. Delivered like the keys above, and
+   * reached the same way -- api.anthropic.com is served over IPv6.
+   */
+  readonly claudeRoutineId: string;
+  readonly claudeRoutineToken: string;
 }
 
 /**
@@ -141,6 +149,8 @@ export class ChurchDirectoryStack extends Stack {
       vapidSubject,
       mapsBrowserKey,
       mapsServerKey,
+      claudeRoutineId,
+      claudeRoutineToken,
     } = props;
 
     // -------------------------------------------------------------------
@@ -622,6 +632,9 @@ export class ChurchDirectoryStack extends Stack {
         // as "no parish here can have a map".
         GOOGLE_MAPS_BROWSER_KEY: mapsBrowserKey,
         GOOGLE_MAPS_SERVER_KEY: mapsServerKey,
+        // The feedback channel's Claude routine -- this function alone calls it.
+        CLAUDE_ROUTINE_ID: claudeRoutineId,
+        CLAUDE_ROUTINE_TOKEN: claudeRoutineToken,
       },
     });
 

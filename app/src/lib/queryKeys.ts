@@ -185,6 +185,9 @@ export const qk = {
     [...qk.groupPosts(orgId, id), postId] as const,
   groupReplies: (orgId: string | null, id: string, postId: string) =>
     [...qk.group(orgId, id), "posts", postId, "replies"] as const,
+  /** The Claude sessions a thread was sent to; only a super admin ever asks. */
+  groupFeedbackSessions: (orgId: string | null, id: string, postId: string) =>
+    [...qk.groupPosts(orgId, id), postId, "feedback-sessions"] as const,
   groupPostRsvps: (orgId: string | null, id: string, postId: string) =>
     [...qk.group(orgId, id), "posts", postId, "rsvps"] as const,
   /** The open group's poll. Under the group, so leaving or switching sweeps it. */

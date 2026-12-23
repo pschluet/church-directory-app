@@ -58,6 +58,7 @@ const TABLES = [
   "prayer_requests",
   // Groups. TRUNCATE ... CASCADE resolves the dependency order itself, so
   // listing every one here is what matters, not the order they appear in.
+  "group_feedback_sessions",
   "group_post_reports",
   "group_post_mentions",
   "group_signup_entries",
