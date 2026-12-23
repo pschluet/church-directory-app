@@ -294,7 +294,8 @@ routes.get("/current/friend-emails", requireRole("ADMIN"), async (c) => {
     `select ${FRIEND_EMAIL_COLUMNS}
        from friend_emails
       where organization_id = $1
-      order by lower(last_name) nulls last, lower(first_name) nulls last, email`,
+      order by unsubscribed_at is not null,
+               lower(last_name) nulls last, lower(first_name) nulls last, email`,
     [organizationId]
   );
   return c.json({ friendEmails: rows.map(toFriendEmail) });
