@@ -403,6 +403,29 @@ describe.skipIf(!hasDb)("Friends email list", () => {
       expect(removed.status).toBe(409);
     });
 
+    it("lists the unsubscribed after everyone still subscribed", async () => {
+      await add(admin, [
+        { email: "ann@x.org", firstName: "Ann", lastName: "Adams" },
+        { email: "bob@x.org", firstName: "Bob", lastName: "Brown" },
+        "cy@x.org",
+        { email: "dee@x.org", firstName: "Dee", lastName: "Drew" },
+      ]);
+      // Out of name order, so the order they left in is seen not to matter.
+      for (const email of ["bob@x.org", "ann@x.org"]) {
+        await anonymous().call(
+          "POST",
+          `/api/public/friend-unsubscribe?token=${await tokenOf(email)}`
+        );
+      }
+      const list = await as(admin).call("GET", LIST);
+      expect(list.body.friendEmails.map((f: { email: string }) => f.email)).toEqual([
+        "dee@x.org",
+        "cy@x.org",
+        "ann@x.org",
+        "bob@x.org",
+      ]);
+    });
+
     it("answers 204 to a token it does not know", async () => {
       const res = await anonymous().call(
         "POST",
