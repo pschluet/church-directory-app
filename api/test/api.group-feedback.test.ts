@@ -112,7 +112,11 @@ describe.skipIf(!hasDb)("feedback channels", () => {
     expect((await react(superAdmin, last)).status).toBe(200);
     expect(start).toHaveBeenCalledTimes(1);
     const text = start.mock.calls[0]![0] as string;
-    expect(text).toContain(`/groups/${groupId}/threads/${root}`);
+    // The link is to the message reacted to, and ours rather than part of the feedback.
+    const [ours] = text.split("--- BEGIN FEEDBACK ---");
+    expect(ours).toMatch(
+      new RegExp(`"Feedback: \\S*/groups/${groupId}/threads/${root}\\?message=${last}"`)
+    );
     expect(text).toMatch(
       /Person 1 \([^)]+\):\nThe map is blank\n\nPerson 2 \([^)]+\):\nSame here, @Person 1\n\nPerson 1 \([^)]+\):\nOn my phone/
     );
@@ -278,7 +282,28 @@ describe.skipIf(!hasDb)("feedback channels", () => {
     expect(start).toHaveBeenCalledTimes(1);
   });
 
-  it("leaves the link and the thread out of the audit log", async () => {
+  it("links the audit entry to the message, for as long as it is there", async () => {
+    await enable();
+    const root = await post(member, "The map is blank");
+    await react(superAdmin, root);
+    const reply = await post(member, "Still blank", { parentPostId: root });
+    await react(superAdmin, reply);
+
+    const targets = async () =>
+      (await as(parishAdmin).call("GET", "/api/audit?action=group.sendFeedback")).body.entries.map(
+        (e: { entityId: string; target: object }) => [e.entityId, e.target]
+      );
+    const label = { label: "App feedback", missing: false };
+    expect(await targets()).toEqual([
+      [reply, { ...label, path: `/groups/${groupId}/threads/${root}?message=${reply}` }],
+      [root, { ...label, path: `/groups/${groupId}/threads/${root}` }],
+    ]);
+
+    await as(member).call("DELETE", `/api/groups/${groupId}/posts/${reply}`);
+    expect((await targets())[0]).toEqual([reply, { ...label, path: null }]);
+  });
+
+  it("leaves the session link and the thread out of the audit log", async () => {
     await enable();
     await react(superAdmin, await post(member, "The map is blank"));
     const { rows } = await db().query<{ action: string; changes: unknown }>(

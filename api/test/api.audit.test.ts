@@ -345,7 +345,7 @@ describe.skipIf(!hasDb)("audit log", () => {
       const entry = body.entries[0];
       expect(entry.actor.name).toBe("Ada Admin");
       expect(entry.actor.email).toBe("admin@test.example");
-      expect(entry.target).toEqual({ label: "Popov", missing: false });
+      expect(entry.target).toEqual({ label: "Popov", missing: false, path: null });
       expect(entry.changes).toEqual({ name: "Popov" });
     });
 
@@ -382,7 +382,7 @@ describe.skipIf(!hasDb)("audit log", () => {
       });
 
       const { body } = await as(admin).call("GET", "/api/audit");
-      expect(body.entries[0].target).toEqual({ label: null, missing: true });
+      expect(body.entries[0].target).toEqual({ label: null, missing: true, path: null });
     });
 
     it("labels a special date with whose it is", async () => {
@@ -400,7 +400,7 @@ describe.skipIf(!hasDb)("audit log", () => {
       });
 
       const { body } = await as(admin).call("GET", "/api/audit");
-      expect(body.entries[0].target).toEqual({ label: "Ada Admin", missing: false });
+      expect(body.entries[0].target).toEqual({ label: "Ada Admin", missing: false, path: null });
     });
 
     it("reports an id as a string, not a rounded number", async () => {
@@ -559,7 +559,7 @@ describe.skipIf(!hasDb)("audit log", () => {
       });
 
       const { body } = await as(admin).call("GET", "/api/audit");
-      expect(body.entries[0].target).toEqual({ label: "Ada Admin", missing: true });
+      expect(body.entries[0].target).toEqual({ label: "Ada Admin", missing: true, path: null });
     });
 
     it("keeps the honest 'since deleted' label for an old entry that recorded nothing", async () => {
@@ -572,7 +572,7 @@ describe.skipIf(!hasDb)("audit log", () => {
       });
 
       const { body } = await as(admin).call("GET", "/api/audit");
-      expect(body.entries[0].target).toEqual({ label: null, missing: true });
+      expect(body.entries[0].target).toEqual({ label: null, missing: true, path: null });
     });
   });
 

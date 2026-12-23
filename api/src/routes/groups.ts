@@ -2148,12 +2148,12 @@ routes.put("/:id/posts/:postId/reactions/:emoji", (c) =>
     if (added.length > 0 && caller.isSuperAdmin && isFeedbackEmoji(emoji)) {
       const outcome = await sendFeedbackThread(db, { groupId, postId, appUserId });
       if (outcome) {
-        // Parish administrators read the audit log: say that it was sent, and
-        // nothing about the session or the thread.
+        // Parish administrators read the audit log: say which message it was
+        // sent from, and nothing about the session or what the thread says.
         await audit(db, caller, {
           action: "group.sendFeedback",
-          entityType: "group",
-          entityId: groupId,
+          entityType: "groupPost",
+          entityId: postId,
           changes: { outcome },
         });
       }

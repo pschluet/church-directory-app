@@ -25,7 +25,7 @@ function entry(overrides: Partial<AuditLogEntryDto> = {}): AuditLogEntryDto {
     entityType: "person",
     entityId: "person-1",
     actor: { appUserId: "au-1", email: "ada@test.example", name: "Ada Admin" },
-    target: { label: "Maria Schlueter", missing: false },
+    target: { label: "Maria Schlueter", missing: false, path: null },
     changes: { firstName: "Maria" },
     references: {},
     unassignedOrganization: false,
@@ -181,7 +181,7 @@ describe("AuditLog", () => {
           entry({
             action: "family.delete",
             entityType: "family",
-            target: { label: null, missing: true },
+            target: { label: null, missing: true, path: null },
           }),
         ],
         nextCursor: null,
@@ -222,7 +222,7 @@ describe("AuditLog", () => {
             action: "user.update",
             entityType: "appUser",
             entityId: "au-5",
-            target: { label: "boris@test.example", missing: false },
+            target: { label: "boris@test.example", missing: false, path: null },
           }),
         ],
         nextCursor: null,
@@ -233,9 +233,28 @@ describe("AuditLog", () => {
       expect(screen.queryByRole("link")).not.toBeInTheDocument();
     });
 
+    it("links an entry about a group post to the message", async () => {
+      const path = "/groups/g1/threads/p1?message=r1";
+      respondWith(() => ({
+        entries: [
+          entry({
+            action: "group.sendFeedback",
+            entityType: "groupPost",
+            entityId: "r1",
+            target: { label: "App feedback", missing: false, path },
+          }),
+        ],
+        nextCursor: null,
+      }));
+      renderPage();
+      await expand();
+
+      expect(screen.getByRole("link", { name: "View message" })).toHaveAttribute("href", path);
+    });
+
     it("does not link a target that no longer exists", async () => {
       respondWith(() => ({
-        entries: [entry({ target: { label: null, missing: true } })],
+        entries: [entry({ target: { label: null, missing: true, path: null } })],
         nextCursor: null,
       }));
       renderPage();
@@ -260,7 +279,7 @@ describe("AuditLog", () => {
             action: "specialDate.delete",
             entityType: "specialDate",
             entityId: "sd-1",
-            target: { label: "Boris Popov", missing: true },
+            target: { label: "Boris Popov", missing: true, path: null },
           }),
         ],
         nextCursor: null,
@@ -483,7 +502,9 @@ describe("AuditLog", () => {
       respondWith((options) =>
         options.query?.cursorId
           ? {
-              entries: [entry({ id: "2", target: { label: "Boris Popov", missing: false } })],
+              entries: [
+                entry({ id: "2", target: { label: "Boris Popov", missing: false, path: null } }),
+              ],
               nextCursor: null,
             }
           : {
@@ -527,7 +548,7 @@ describe("AuditLog", () => {
         return Promise.resolve({
           entries: [
             filtered
-              ? entry({ id: "9", target: { label: "Popov family", missing: false } })
+              ? entry({ id: "9", target: { label: "Popov family", missing: false, path: null } })
               : entry({ id: "1" }),
           ],
           nextCursor: filtered ? null : { createdAt: "2024-01-01T00:00:00.000Z", id: "1" },
@@ -544,7 +565,9 @@ describe("AuditLog", () => {
 
       await act(async () => {
         settleStale?.({
-          entries: [entry({ id: "77", target: { label: "Stale row", missing: false } })],
+          entries: [
+            entry({ id: "77", target: { label: "Stale row", missing: false, path: null } }),
+          ],
           nextCursor: null,
         });
       });
@@ -564,7 +587,9 @@ describe("AuditLog", () => {
       respondWith((options) =>
         options.query?.cursorId
           ? {
-              entries: [entry({ id: "2", target: { label: "Boris Popov", missing: false } })],
+              entries: [
+                entry({ id: "2", target: { label: "Boris Popov", missing: false, path: null } }),
+              ],
               nextCursor: null,
             }
           : {
@@ -613,7 +638,9 @@ describe("AuditLog", () => {
         respondWith((options) =>
           options.query?.cursorId
             ? {
-                entries: [entry({ id: "2", target: { label: "Boris Popov", missing: false } })],
+                entries: [
+                  entry({ id: "2", target: { label: "Boris Popov", missing: false, path: null } }),
+                ],
                 nextCursor: null,
               }
             : {
@@ -698,7 +725,7 @@ describe("AuditLog's day in the top row", () => {
         entry({
           id: "2",
           createdAt: earlier.toISOString(),
-          target: { label: "Boris", missing: false },
+          target: { label: "Boris", missing: false, path: null },
         }),
       ],
       nextCursor: null,

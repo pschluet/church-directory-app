@@ -2,6 +2,8 @@ import { Hono } from "hono";
 import { requireOrganizationId, requireRole, type AppEnv } from "../auth";
 import { parseLimit } from "./paging";
 import { escapeLike } from "./directory";
+import type { Queryable } from "../db";
+import { discussionMessagePath } from "../notification-links";
 import { collectUuids, resolveAuditReferences } from "../services/audit-references";
 import {
   AUDIT_ACTIONS,
@@ -13,6 +15,7 @@ import {
   type AuditLogFilterOptionsDto,
   type AuditLogPageDto,
   type AuditReferenceDto,
+  type GroupPostKind,
 } from "../types";
 
 /**
@@ -153,7 +156,45 @@ function toActor(row: ActorRow): AuditActorDto {
   };
 }
 
-function toEntry(row: EntryRow, references: Record<string, AuditReferenceDto>): AuditLogEntryDto {
+/**
+ * Where each group post on the page can be read, by post id. A deleted one is
+ * absent: there is nothing left to go and look at.
+ */
+async function loadPostPaths(db: Queryable, rows: EntryRow[]): Promise<Map<string, string>> {
+  const ids = rows.flatMap((row) =>
+    row.entity_type === "groupPost" && row.entity_id ? [row.entity_id] : []
+  );
+  if (ids.length === 0) return new Map();
+  const { rows: posts } = await db.query<{
+    id: string;
+    group_id: string;
+    kind: GroupPostKind;
+    parent_post_id: string | null;
+    parent_kind: GroupPostKind | null;
+  }>(
+    `select p.id, p.group_id, p.kind, p.parent_post_id, parent.kind as parent_kind
+       from group_posts p
+       left join group_posts parent on parent.id = p.parent_post_id
+      where p.id = any($1::uuid[]) and p.deleted_at is null`,
+    [[...new Set(ids)]]
+  );
+  return new Map(
+    posts.map((post) => [
+      post.id,
+      discussionMessagePath(
+        post.group_id,
+        { id: post.id, parentPostId: post.parent_post_id, kind: post.kind },
+        post.parent_kind
+      ),
+    ])
+  );
+}
+
+function toEntry(
+  row: EntryRow,
+  references: Record<string, AuditReferenceDto>,
+  postPaths: Map<string, string>
+): AuditLogEntryDto {
   return {
     id: row.id,
     createdAt: row.created_at.toISOString(),
@@ -164,6 +205,7 @@ function toEntry(row: EntryRow, references: Record<string, AuditReferenceDto>): 
     target: {
       label: row.target_label ?? specialDateFallbackLabel(row, references),
       missing: row.entity_id !== null && row.target_label === null,
+      path: (row.entity_type === "groupPost" && postPaths.get(row.entity_id ?? "")) || null,
     },
     changes: row.changes ?? null,
     references,
@@ -333,6 +375,8 @@ routes.get("/", async (c) => {
   const idsByRow = page.map((row) => collectUuids(row.changes));
   const resolved = await resolveAuditReferences(db, [...new Set(idsByRow.flat())]);
 
+  const postPaths = await loadPostPaths(db, page);
+
   const body: AuditLogPageDto = {
     entries: page.map((row, index) => {
       const references: Record<string, AuditReferenceDto> = {};
@@ -340,7 +384,7 @@ routes.get("/", async (c) => {
         const reference = resolved.get(id);
         if (reference) references[id] = reference;
       }
-      return toEntry(row, references);
+      return toEntry(row, references, postPaths);
     }),
     nextCursor: hasMore && last ? { createdAt: last.created_at.toISOString(), id: last.id } : null,
   };
