@@ -5,6 +5,7 @@ import * as budgets from "aws-cdk-lib/aws-budgets";
 import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
 import * as cloudwatchActions from "aws-cdk-lib/aws-cloudwatch-actions";
 import * as cognito from "aws-cdk-lib/aws-cognito";
+import * as cr from "aws-cdk-lib/custom-resources";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as ecs from "aws-cdk-lib/aws-ecs";
 import * as ecrAssets from "aws-cdk-lib/aws-ecr-assets";
@@ -1389,6 +1390,102 @@ function handler(event) {
       recordName: domainName,
       target: route53.RecordTarget.fromAlias(new targets.CloudFrontTarget(distribution)),
     });
+
+    // -------------------------------------------------------------------
+    // Email authentication
+    //
+    // Two halves. The custom MAIL FROM makes SPF pass for our own domain
+    // instead of amazonses.com's, so DMARC has a second way to pass besides
+    // DKIM. The DMARC policy then tells receivers to refuse mail that claims
+    // to be from this domain and passes neither.
+    //
+    // This covers *every* sender on the domain, not only this app: other
+    // projects in the account send from the same SES identity, and anything
+    // new has to be DKIM-signed for it or its mail is rejected outright.
+    // -------------------------------------------------------------------
+    const mailFromDomain = `mail.${hostedZoneName}`;
+    const mailFromMx = new route53.MxRecord(this, "MailFromMx", {
+      zone,
+      recordName: mailFromDomain,
+      values: [{ priority: 10, hostName: `feedback-smtp.${this.region}.amazonses.com` }],
+    });
+    const mailFromSpf = new route53.TxtRecord(this, "MailFromSpf", {
+      zone,
+      recordName: mailFromDomain,
+      values: ["v=spf1 include:amazonses.com ~all"],
+    });
+
+    // The SES identity and the _dmarc record were created by hand before this
+    // stack, and CloudFormation refuses to create what already exists. These
+    // set the value in place instead. Neither has an onDelete, on purpose: the
+    // domain's other senders depend on both, so removing this stack must not
+    // take them away. It also means that dropping the DMARC resource from here
+    // leaves the policy as it was -- to back it out, deploy "p=none".
+    const emailAuthLogGroup = new logs.LogGroup(this, "EmailAuthLogGroup", {
+      retention: logs.RetentionDays.ONE_MONTH,
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
+
+    const setMailFrom: cr.AwsSdkCall = {
+      service: "sesv2",
+      action: "PutEmailIdentityMailFromAttributes",
+      parameters: {
+        EmailIdentity: hostedZoneName,
+        MailFromDomain: mailFromDomain,
+        // If the MX record cannot be read, send from amazonses.com as before
+        // rather than not at all -- sign-in codes go out this way.
+        BehaviorOnMxFailure: "USE_DEFAULT_VALUE",
+      },
+      physicalResourceId: cr.PhysicalResourceId.of(`${hostedZoneName}-mail-from`),
+    };
+    const mailFrom = new cr.AwsCustomResource(this, "MailFromDomain", {
+      onCreate: setMailFrom,
+      onUpdate: setMailFrom,
+      installLatestAwsSdk: false,
+      logGroup: emailAuthLogGroup,
+      policy: cr.AwsCustomResourcePolicy.fromStatements([
+        new iam.PolicyStatement({
+          actions: ["ses:PutEmailIdentityMailFromAttributes"],
+          resources: [`arn:aws:ses:${this.region}:${this.account}:identity/${hostedZoneName}`],
+        }),
+      ]),
+    });
+    mailFrom.node.addDependency(mailFromMx, mailFromSpf);
+
+    const setDmarc: cr.AwsSdkCall = {
+      service: "route-53",
+      action: "ChangeResourceRecordSets",
+      parameters: {
+        HostedZoneId: hostedZoneId,
+        ChangeBatch: {
+          Changes: [
+            {
+              Action: "UPSERT",
+              ResourceRecordSet: {
+                Name: `_dmarc.${hostedZoneName}`,
+                Type: "TXT",
+                TTL: 300,
+                ResourceRecords: [{ Value: '"v=DMARC1; p=reject;"' }],
+              },
+            },
+          ],
+        },
+      },
+      physicalResourceId: cr.PhysicalResourceId.of(`_dmarc.${hostedZoneName}`),
+    };
+    const dmarc = new cr.AwsCustomResource(this, "DmarcPolicy", {
+      onCreate: setDmarc,
+      onUpdate: setDmarc,
+      installLatestAwsSdk: false,
+      logGroup: emailAuthLogGroup,
+      policy: cr.AwsCustomResourcePolicy.fromStatements([
+        new iam.PolicyStatement({
+          actions: ["route53:ChangeResourceRecordSets"],
+          resources: [`arn:aws:route53:::hostedzone/${hostedZoneId}`],
+        }),
+      ]),
+    });
+    dmarc.node.addDependency(mailFrom);
 
     // -------------------------------------------------------------------
     // Deployment identity

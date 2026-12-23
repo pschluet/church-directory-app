@@ -492,6 +492,22 @@ normal `git push`.
    If `ProductionAccessEnabled` is `false`, request production access from the SES console
    — until then, one-time codes only reach addresses verified manually in SES.
 
+   The stack also sets up email authentication for the whole of `pauldev.io`: a custom MAIL
+   FROM domain (`mail.pauldev.io`, so SPF passes for our own domain) and a DMARC policy of
+   `p=reject`. Check them with:
+
+   ```sh
+   aws sesv2 get-email-identity --email-identity pauldev.io --region us-east-1 \
+     --query MailFromAttributes          # MailFromDomainStatus should be SUCCESS
+   dig +short TXT _dmarc.pauldev.io      # "v=DMARC1; p=reject;"
+   ```
+
+   **Anything that sends as `@pauldev.io` must be DKIM-signed for it**, or receivers will
+   refuse the mail. Sending through the SES identity does that automatically; another
+   service (a newsletter tool, Gmail's "Send mail as") needs its own DKIM records first. To
+   back the policy out, deploy `p=none` -- removing the resource from the stack leaves the
+   record as it is, because the domain's other apps rely on it.
+
 3. **Create the deploy role.** GitHub Actions runs every deploy, including the first, so
    the role it assumes has to exist before CI can do anything. It is created out-of-band
    rather than by the stack — see the comment block in the script for why:

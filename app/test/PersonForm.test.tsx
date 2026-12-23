@@ -261,6 +261,7 @@ describe("PersonForm", () => {
       await save();
 
       expect(await screen.findByText(/check your email/i)).toBeInTheDocument();
+      expect(screen.getByText(/check your spam folder/i)).toBeInTheDocument();
       expect(onSaved).not.toHaveBeenCalled();
 
       await userEvent.type(screen.getByLabelText("Code"), "123456");

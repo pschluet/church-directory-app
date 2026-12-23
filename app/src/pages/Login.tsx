@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useAuth } from "../context/AuthContext";
+import { CodeEmailHint } from "../components/CodeEmailHint";
 import { Button, Field, inputClass } from "../components/ui";
 import { RequestAccessModal } from "../components/RequestAccessModal";
 
@@ -64,6 +65,7 @@ export function SignInForm({
             <p className="mt-2 text-ink-muted">
               We sent a 6-digit code to <span className="font-bold text-ink">{email}</span>.
             </p>
+            <CodeEmailHint />
 
             <form
               className="mt-6 space-y-4"
