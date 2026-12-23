@@ -1699,7 +1699,7 @@ export function SignupBlock({
             {count === 0 ? "Nobody yet" : `${count} ${count === 1 ? "sign-up" : "sign-ups"}`}
             {signup.publicEnabled && " · Public"}
           </span>
-          <ShareButtons share={share} quiet />
+          <ShareButtons share={share} />
         </div>
       )}
 

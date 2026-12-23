@@ -4290,13 +4290,13 @@ function EventBlock({
             footer is: advertising an event is the point of most of them, and an
             overflow menu is a poor place to hide that.
           */}
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <div className="-mr-2 -mb-2 flex flex-wrap items-center justify-between gap-x-3">
             <button
               type="button"
               onClick={() => setShowRsvps(true)}
               className="flex items-center gap-1.5 text-sm font-bold text-accent hover:underline"
             >
-              <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4 fill-current">
+              <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4 shrink-0 fill-current">
                 {PEOPLE_ICON}
               </svg>
               <span>{rsvpSummary(event.rsvpCounts)}</span>
