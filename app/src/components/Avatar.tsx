@@ -6,6 +6,11 @@ const SIZES = {
   sm: { className: "h-10 w-10 text-sm", px: 40 },
   md: { className: "h-14 w-14 text-base", px: 56 },
   lg: { className: "h-28 w-28 text-2xl md:h-36 md:w-36 md:text-3xl", px: 144 },
+  /** `lg` from `md` up; on a phone it stands in the top row, beside the buttons. */
+  hero: {
+    className: "h-26 w-26 text-3xl max-[22rem]:h-20 max-[22rem]:w-20 md:h-36 md:w-36",
+    px: 144,
+  },
 } as const;
 
 /**

@@ -246,7 +246,7 @@ export function NotificationBell({
         onClick={toggle}
         data-app-bell={floating ? "" : undefined}
         className={`tap-target relative inline-flex items-center justify-center text-ink transition hover:text-primary ${
-          floating ? "isolate rounded-full" : "rounded-md hover:bg-surface-muted"
+          floating ? "isolate h-12 w-12 rounded-full" : "rounded-md hover:bg-surface-muted"
         }`}
       >
         {floating && <GlassPane />}

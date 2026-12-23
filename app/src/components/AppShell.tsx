@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Outlet } from "react-router";
 import { useAuth } from "../context/AuthContext";
 import { useMe } from "../context/MeContext";
@@ -90,8 +90,11 @@ export function AppShell() {
    * for a super admin, whose organization switcher sits in the account row, and
    * taller again if a long parish name wraps. Every one of those is a real case,
    * and a hardcoded offset would be wrong in at least one of them.
+   *
+   * Before paint, because a phone heading is pulled up by this much into the row
+   * and would otherwise be seen jumping there.
    */
-  useEffect(() => {
+  useLayoutEffect(() => {
     const header = headerRef.current;
     if (!header) return;
 
@@ -186,7 +189,7 @@ export function AppShell() {
            */
           className="pointer-events-none sticky top-0 z-40 pt-[env(safe-area-inset-top)] md:pointer-events-auto md:border-b md:border-line md:bg-surface md:shadow-sm"
         >
-          <div className="relative mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 md:flex-col md:gap-2 md:py-4">
+          <div className="relative mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5 md:flex-col md:gap-2 md:py-4">
             {/*
             Under `md` the group holds only the chevron: the parish name is hidden
             there. From `md` up `md:contents` dissolves the group: the name is a

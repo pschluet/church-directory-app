@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, type ReactNode } from "react";
+import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -23,6 +23,8 @@ import {
 import { api } from "../lib/api";
 import { qk } from "../lib/queryKeys";
 import { useMe } from "../context/MeContext";
+import { PlusIcon } from "../components/navIcons";
+import { ICON, searchAction } from "../components/PhoneHeading";
 import {
   Badge,
   Button,
@@ -37,6 +39,7 @@ import {
   PageHeading,
   Select,
   Spinner,
+  useMinWidth,
   Switch,
   inputClass,
   showToast,
@@ -198,6 +201,8 @@ export function AdminUsers() {
   const [deleting, setDeleting] = useState<AppUserDto | null>(null);
   const [busy, setBusy] = useState(false);
   const [inviting, setInviting] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const wide = useMinWidth("(min-width: 48rem)");
   /*
    * In the URL rather than in state, so the back chevron brings the filtered
    * table back rather than the whole list -- opening somebody's account from a
@@ -456,58 +461,93 @@ export function AdminUsers() {
     }
   }
 
+  const count = filtering
+    ? `${shown.length} of ${users.length} ${users.length === 1 ? "account" : "accounts"}`
+    : `${users.length} ${users.length === 1 ? "account" : "accounts"}`;
+  const searchField = (
+    <SearchField
+      value={search}
+      onChange={setSearch}
+      inputRef={searchRef}
+      label="Search people and accounts"
+      placeholder="Search name or email…"
+      phonePlaceholder="Name or email…"
+    />
+  );
+  // Everything about each filter but its width, which is the layout's business.
+  const roleFilter = {
+    "aria-label": "Filter by role",
+    allLabel: "All roles",
+    summarize: (count: number) => `${count} roles`,
+    options: ROLE_OPTIONS,
+    values: roles,
+    onChange: (values: Role[]) => setList("role", values),
+  };
+  const statusFilter = {
+    "aria-label": "Filter by status",
+    allLabel: "All statuses",
+    summarize: (count: number) => `${count} statuses`,
+    options: STATUS_OPTIONS,
+    values: statuses,
+    onChange: (values: UserStatus[]) => setList("status", values),
+  };
+  const sortOrder = {
+    "aria-label": "Sort accounts",
+    options: SORT_OPTIONS,
+    value: sort,
+    onChange: setSort,
+  };
+
   return (
     <>
       <PageHeading
         title="People & Accounts"
-        subtitle={
-          filtering
-            ? `${shown.length} of ${users.length} ${users.length === 1 ? "account" : "accounts"}`
-            : `${users.length} ${users.length === 1 ? "account" : "accounts"}`
-        }
+        subtitle={count}
         /*
-         * The search box, not the Invite button. `actions` is beside the title
-         * from `md` up and stacked underneath it on a phone, which is exactly
-         * where a search box wants to be. Invite moved down to the list it adds
-         * to.
+         * The search box, not the Invite button, which from `md` up is down at
+         * the list it adds to. A phone has room for the two side by side.
          */
-        actions={
-          <SearchField
-            value={search}
-            onChange={setSearch}
-            label="Search people and accounts"
-            placeholder="Search name or email…"
-          />
-        }
+        actions={searchField}
         filters={
           <>
-            <MultiSelect
-              aria-label="Filter by role"
-              allLabel="All roles"
-              summarize={(count) => `${count} roles`}
-              options={ROLE_OPTIONS}
-              values={roles}
-              onChange={(values) => setList("role", values)}
-              className="w-full sm:w-56"
-            />
-            <MultiSelect
-              aria-label="Filter by status"
-              allLabel="All statuses"
-              summarize={(count) => `${count} statuses`}
-              options={STATUS_OPTIONS}
-              values={statuses}
-              onChange={(values) => setList("status", values)}
-              className="w-full sm:w-48"
-            />
-            <Select
-              aria-label="Sort accounts"
-              options={SORT_OPTIONS}
-              value={sort}
-              onChange={setSort}
-              className="w-full sm:w-64"
-            />
+            <MultiSelect {...roleFilter} className="w-full sm:w-56" />
+            <MultiSelect {...statusFilter} className="w-full sm:w-48" />
+            <Select {...sortOrder} className="w-full sm:w-64" />
           </>
         }
+        phone={{
+          controls: (
+            <>
+              <div className="min-w-0 flex-[999_1_9rem]">{searchField}</div>
+              <Button
+                aria-label="Invite someone"
+                className="flex-auto px-3.5"
+                onClick={() => setInviting(true)}
+              >
+                <PlusIcon />
+                Invite
+              </Button>
+            </>
+          ),
+          // One row whatever is chosen: they give way, the long sort labels first.
+          filters: (
+            <div className="flex gap-[0.4375rem] [&_button]:min-h-11 [&_button]:gap-1 [&_button]:pl-2.5 [&_button]:pr-1.5 [&_button]:text-sm [&_button]:font-bold">
+              <MultiSelect {...roleFilter} className="flex-[1_1_auto]" />
+              <MultiSelect {...statusFilter} className="flex-[1_1_auto]" />
+              <Select {...sortOrder} className="min-w-20 flex-[1_9_auto]" />
+            </div>
+          ),
+          collapsedSubtitle: count,
+          collapsedActions: [
+            searchAction(searchRef),
+            {
+              label: "Invite someone",
+              icon: <PlusIcon className={ICON} />,
+              tone: "solid",
+              onSelect: () => setInviting(true),
+            },
+          ],
+        }}
       />
 
       {error && <ErrorNotice message={error} onRetry={() => void usersQuery.refetch()} />}
@@ -572,11 +612,13 @@ export function AdminUsers() {
        * Directly above the list it adds to, rather than in the heading, where
        * the search box now sits. Outside the branch below so it is still there
        * when there are no accounts at all -- which is the one moment inviting
-       * someone is the only thing to do.
+       * someone is the only thing to do. On a phone it is beside the search box.
        */}
-      <div className="mb-3 flex justify-end">
-        <Button onClick={() => setInviting(true)}>Invite someone</Button>
-      </div>
+      {wide && (
+        <div className="mb-3 flex justify-end">
+          <Button onClick={() => setInviting(true)}>Invite someone</Button>
+        </div>
+      )}
 
       {loading ? (
         <Spinner label="Loading accounts" />

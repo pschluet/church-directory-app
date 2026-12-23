@@ -33,7 +33,7 @@ export function SpecialDateList({
   return (
     <ol className="space-y-6">
       {withEntries.map((day) => (
-        <li key={day.date}>
+        <li key={day.date} data-day={day.date}>
           <h3 className="mb-2 flex flex-wrap items-baseline gap-2 border-b border-line pb-1">
             <span className="font-bold text-ink">{formatDayLabel(day.date)}</span>
             {formatRelativeDay(day.date) && (

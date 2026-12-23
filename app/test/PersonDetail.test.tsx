@@ -2,7 +2,7 @@ import { describe, expect, it, vi, afterEach, beforeEach } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
-import { renderWithProviders } from "./utils";
+import { SlotHost, atDesktopWidth, renderWithProviders, scrollPageTo } from "./utils";
 import type { MergeRequestDto, MeDto, PersonDto, SpecialDateDto } from "@shared";
 import { PersonDetail } from "../src/pages/PersonDetail";
 import { downloadVCard } from "../src/lib/vcard";
@@ -95,9 +95,11 @@ function renderPage(specialDates: SpecialDateDto[], overrides: Partial<PersonDto
     return Promise.resolve({ people: [], families: [] });
   });
   return renderWithProviders(
-    <Routes>
-      <Route path="/people/:id" element={<PersonDetail />} />
-    </Routes>,
+    <SlotHost>
+      <Routes>
+        <Route path="/people/:id" element={<PersonDetail />} />
+      </Routes>
+    </SlotHost>,
     { initialEntries: ["/people/person-1"] }
   );
 }
@@ -262,9 +264,11 @@ describe("PersonDetail special dates", () => {
         return Promise.resolve({ people: [], families: [] });
       });
       renderWithProviders(
-        <Routes>
-          <Route path="/people/:id" element={<PersonDetail />} />
-        </Routes>,
+        <SlotHost>
+          <Routes>
+            <Route path="/people/:id" element={<PersonDetail />} />
+          </Routes>
+        </SlotHost>,
         { initialEntries: ["/people/person-1"] }
       );
 
@@ -311,9 +315,11 @@ function render(subject: PersonDto, mergeRequests: MergeRequestDto[] = []) {
     return Promise.resolve({ people: [], families: [] });
   });
   return renderWithProviders(
-    <Routes>
-      <Route path="/people/:id" element={<PersonDetail />} />
-    </Routes>,
+    <SlotHost>
+      <Routes>
+        <Route path="/people/:id" element={<PersonDetail />} />
+      </Routes>
+    </SlotHost>,
     { initialEntries: [`/people/${subject.id}`] }
   );
 }
@@ -345,6 +351,24 @@ describe("PersonDetail merging and deleting", () => {
     reloadMe.mockClear();
     meState.personId = "person-1";
     meState.isAdmin = false;
+  });
+
+  it("puts the menu in the phone's top row, scrolled or not, and by the name on a desktop", async () => {
+    const phone = render(person({ canEdit: true }));
+    const inRow = await screen.findByRole("button", { name: /actions for/i });
+    expect(screen.getByTestId("header-slot")).toContainElement(inRow);
+    expect(inRow.closest("[inert]")).toBeNull();
+    scrollPageTo(300);
+    expect(screen.getByTestId("collapsed-header")).toHaveAttribute("data-shown", "true");
+    expect(screen.getAllByRole("button", { name: /actions for/i })).toEqual([inRow]);
+    scrollPageTo(0);
+    phone.unmount();
+
+    atDesktopWidth();
+    render(person({ canEdit: true }));
+    const byName = await screen.findByRole("button", { name: /actions for/i });
+    expect(screen.getByTestId("header-slot")).toBeEmptyDOMElement();
+    expect(byName).toBeInTheDocument();
   });
 
   it("keeps every action on the record behind one button", async () => {
@@ -499,9 +523,11 @@ describe("PersonDetail merging and deleting", () => {
         return Promise.resolve({ people: [], families: [] });
       });
       return renderWithProviders(
-        <Routes>
-          <Route path="/people/:id" element={<PersonDetail />} />
-        </Routes>,
+        <SlotHost>
+          <Routes>
+            <Route path="/people/:id" element={<PersonDetail />} />
+          </Routes>
+        </SlotHost>,
         { initialEntries: [`/people/${subject.id}`] }
       );
     };
@@ -568,9 +594,11 @@ describe("PersonDetail merging and deleting", () => {
       return Promise.resolve({ people: [], families: [] });
     });
     renderWithProviders(
-      <Routes>
-        <Route path="/people/:id" element={<PersonDetail />} />
-      </Routes>,
+      <SlotHost>
+        <Routes>
+          <Route path="/people/:id" element={<PersonDetail />} />
+        </Routes>
+      </SlotHost>,
       { initialEntries: ["/people/person-1"] }
     );
 
@@ -629,9 +657,11 @@ describe("PersonDetail merging and deleting", () => {
         return Promise.resolve({ people: [], families: [] });
       });
       return renderWithProviders(
-        <Routes>
-          <Route path="/people/:id" element={<PersonDetail />} />
-        </Routes>,
+        <SlotHost>
+          <Routes>
+            <Route path="/people/:id" element={<PersonDetail />} />
+          </Routes>
+        </SlotHost>,
         { initialEntries: ["/people/person-1"] }
       );
     };
@@ -705,9 +735,11 @@ describe("PersonDetail merging and deleting", () => {
         return Promise.resolve({ people: [], families: [] });
       });
       renderWithProviders(
-        <Routes>
-          <Route path="/people/:id" element={<PersonDetail />} />
-        </Routes>,
+        <SlotHost>
+          <Routes>
+            <Route path="/people/:id" element={<PersonDetail />} />
+          </Routes>
+        </SlotHost>,
         { initialEntries: ["/people/person-1"] }
       );
 
@@ -746,9 +778,11 @@ describe("PersonDetail geocode warning", () => {
       return Promise.resolve({ people: [], families: [] });
     });
     renderWithProviders(
-      <Routes>
-        <Route path="/people/:id" element={<PersonDetail />} />
-      </Routes>,
+      <SlotHost>
+        <Routes>
+          <Route path="/people/:id" element={<PersonDetail />} />
+        </Routes>
+      </SlotHost>,
       { initialEntries: ["/people/person-1"] }
     );
 

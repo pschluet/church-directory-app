@@ -1,9 +1,11 @@
 import { vi } from "vitest";
+import { useState } from "react";
 import type { ReactNode } from "react";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { HeaderSlotProvider } from "../src/components/HeaderSlot";
 
 /**
  * A client with the retries and the window-focus refetch turned off.
@@ -43,6 +45,35 @@ export function renderWithProviders(
       </QueryClientProvider>
     ),
   };
+}
+
+/**
+ * The phone's top row, handed down the way AppShell hands its own, for a page
+ * rendered without the shell. Nothing a page puts in the row renders without it.
+ */
+export function SlotHost({ children }: { children: ReactNode }) {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  return (
+    <HeaderSlotProvider value={slot}>
+      <div ref={setSlot} data-testid="header-slot" />
+      {children}
+    </HeaderSlotProvider>
+  );
+}
+
+/** Scrolls the page, which jsdom does not lay out and so cannot do itself. */
+export function scrollPageTo(y: number): void {
+  Object.defineProperty(window, "scrollY", { value: y, configurable: true, writable: true });
+  act(() => void window.dispatchEvent(new Event("scroll")));
+}
+
+/** `md` and up for the rest of the case; every other case is a phone. */
+export function atDesktopWidth(): void {
+  const phone = window.matchMedia;
+  vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+    ...phone(query),
+    matches: query.includes("min-width"),
+  }));
 }
 
 /** Opens a `Select` and returns its list. */

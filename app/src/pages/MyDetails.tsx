@@ -89,6 +89,7 @@ function AdoptParish({ me, onAdopted }: { me: MeDto; onAdopted: () => Promise<vo
       <PageHeading
         title="My Details"
         subtitle="You administer every church, but you are not listed in any of them yet."
+        phone={{}}
       />
 
       <form

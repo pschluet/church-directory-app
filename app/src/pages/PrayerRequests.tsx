@@ -24,6 +24,8 @@ import {
   usePrayerRequestReactionToggle,
 } from "../components/Reactions";
 import { usePrayerRequestsLive } from "../components/usePrayerRequestsLive";
+import { CandleIcon } from "../components/navIcons";
+import { ICON } from "../components/PhoneHeading";
 import {
   Badge,
   Button,
@@ -204,6 +206,25 @@ export function PrayerRequests() {
         title="Prayer Requests"
         subtitle={`${posted.length} ${posted.length === 1 ? "request" : "requests"} from the last month`}
         actions={canPost && <Button onClick={() => setComposing(true)}>Ask for prayers</Button>}
+        phone={{
+          controls: canPost && (
+            <Button className="w-full" onClick={() => setComposing(true)}>
+              <CandleIcon />
+              Ask for prayers
+            </Button>
+          ),
+          collapsedSubtitle: `${posted.length} this month`,
+          collapsedActions: canPost
+            ? [
+                {
+                  label: "Ask for prayers",
+                  icon: <CandleIcon className={ICON} />,
+                  tone: "solid",
+                  onSelect: () => setComposing(true),
+                },
+              ]
+            : [],
+        }}
       />
 
       {error && <ErrorNotice message={error} onRetry={() => void feedQuery.refetch()} />}
