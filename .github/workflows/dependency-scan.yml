@@ -1,0 +1,42 @@
+name: Dependency scan
+
+# Checks every package in package-lock.json, direct or transitive, against the
+# GitHub Advisory Database.
+#
+# Its own workflow rather than a job in ci.yml, because deploy.yml waits for all
+# of CI: an advisory published overnight, about code that has not changed, would
+# otherwise block every deploy, including an urgent fix for something else.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  # Advisories arrive without anybody pushing. Mondays at 13:00 UTC.
+  schedule:
+    - cron: "0 13 * * 1"
+  workflow_dispatch: {}
+
+concurrency:
+  group: dependency-scan-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: ".nvmrc"
+
+      # Reads the lockfile alone, so nothing is installed. Every finding is
+      # listed; only high and critical ones fail the run.
+      - name: Scan for known vulnerabilities
+        run: npm audit --package-lock-only --audit-level=high
