@@ -7,7 +7,7 @@ on:
     branches: [main]
 
 # A new push to a pull request makes the run for its previous commit pointless,
-# so cancel it. Runs on main each get a group of their own (the run ID): a
+# so cancel it (token change). Runs on main each get a group of their own (the run ID): a
 # successful one is what triggers the deploy, so they must never cancel or
 # queue behind each other.
 concurrency:
