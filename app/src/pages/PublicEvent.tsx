@@ -316,7 +316,7 @@ function NameInputs({
 }
 
 /** Field errors keyed by path, from the same schema the API runs. */
-function issuesOf(error: { issues: { path: (string | number)[]; message: string }[] }) {
+function issuesOf(error: { issues: { path: PropertyKey[]; message: string }[] }) {
   const errors: Record<string, string> = {};
   for (const issue of error.issues) {
     const key = String(issue.path[0] ?? "");

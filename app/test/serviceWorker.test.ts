@@ -68,10 +68,13 @@ describe.skipIf(!built)("the built service worker", () => {
      * something is routing them, a `runtimeCaching` entry most likely, and a
      * cached /api/me would keep serving a CloudFront photo cookie long after
      * the real one expired.
+     *
+     * The precached asset URLs go too: their names carry a random content hash,
+     * which sooner or later spells "api". The case above checks those URLs.
      */
     const denylist = String.raw`denylist:[/^\/api\//,/^\/photos\//,/^\/help-media\//]`;
     expect(sw).toContain(denylist);
-    const rest = sw.replace(denylist, "");
+    const rest = sw.replace(denylist, "").replace(/"?url"?:"assets\/[^"/]+"/g, "");
     expect(rest).not.toMatch(/api/);
     expect(rest).not.toMatch(/photos/);
   });

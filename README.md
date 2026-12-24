@@ -705,6 +705,12 @@ normal `git push`.
 build, then the full test suite against a Postgres service container. The build comes
 before the tests because `app/test/serviceWorker.test.ts` reads `app/dist/sw.js`.
 
+`dependency-scan.yml` runs `npm audit` over the lockfile on every pull request, on pushes to
+`main` and every Monday. It lists every known vulnerability and fails on high and critical
+ones. It is separate from CI so that a newly published advisory cannot block a deploy.
+To fix a finding, run `npm audit fix`. The `glob` entry under `overrides` in `package.json`
+is there because `workbox-build` pins a vulnerable version; drop it once that is updated.
+
 `deploy.yml` runs after CI passes on `main` (and can be dispatched manually). It deploys
 the infrastructure, runs the Flyway migrations as a one-off Fargate task and fails if they
 do, builds the SPA with the pool ids from the stack outputs, publishes it to S3, and

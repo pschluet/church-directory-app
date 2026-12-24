@@ -420,7 +420,12 @@ export type InheritableAttribute = z.infer<typeof inheritableAttributeSchema>;
 // ---------------------------------------------------------------------------
 // Primitives
 // ---------------------------------------------------------------------------
-export const uuidSchema = z.string().uuid();
+/**
+ * `guid`, not `uuid`: any 8-4-4-4-12 hex id, which is all Postgres itself asks
+ * of a uuid column. `z.uuid()` also insists on RFC 9562 version and variant bits,
+ * and would refuse a stored id that lacks them.
+ */
+export const uuidSchema = z.guid();
 
 /**
  * Phone numbers are stored in E.164 so `tel:` links dial correctly on mobile.
@@ -1825,7 +1830,13 @@ export const publicEventRsvpSchema = z.object({
   lastName: z.string().trim().min(1, "Enter your last name").max(100),
   email: z.string().trim().toLowerCase().email("Enter a valid email address").max(254),
   // No .default(): the form requires the field, and 0 is a real answer to it.
-  guestCount: z.number({ required_error: "Enter the number of guests" }).int().min(0).max(50),
+  guestCount: z
+    .number({
+      error: (issue) => (issue.input === undefined ? "Enter the number of guests" : undefined),
+    })
+    .int()
+    .min(0)
+    .max(50),
 });
 export type PublicEventRsvpInput = z.infer<typeof publicEventRsvpSchema>;
 
