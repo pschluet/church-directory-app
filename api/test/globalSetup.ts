@@ -4,10 +4,14 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 /**
- * Creates `directory_test` and runs the real migrations once for the whole
- * suite. Doing this per test file made the files race each other on
- * `drop schema public cascade`, which showed up as every database-backed suite
- * mysteriously skipping.
+ * Creates `directory_test`, runs the real migrations on it once for the whole
+ * suite, then copies it once per worker. Files run in parallel and truncate
+ * between tests, so each worker needs a database to itself; test/setup.ts points
+ * it at its own.
+ *
+ * Copying rather than migrating each one is quicker, and keeps the migrations
+ * from racing each other over the app role, which belongs to the whole server
+ * rather than to one database.
  *
  * If Postgres is not running, this is a no-op: the suites that need a database
  * detect that themselves and skip, so `npm test` still runs offline.
@@ -85,6 +89,19 @@ export default async function setup(project: TestProject): Promise<void> {
     }
   } finally {
     await target.end();
+  }
+
+  // Only once the pool above has closed: Postgres will not copy a database that
+  // anything is connected to.
+  const copier = new Pool({ ...CONNECTION, database: "postgres" });
+  try {
+    for (let worker = 1; worker <= project.config.maxWorkers; worker++) {
+      const copy = `${TEST_DATABASE}_${worker}`;
+      await copier.query(`drop database if exists ${copy} with (force)`);
+      await copier.query(`create database ${copy} template ${TEST_DATABASE}`);
+    }
+  } finally {
+    await copier.end();
   }
 
   project.provide("hasDatabase", true);

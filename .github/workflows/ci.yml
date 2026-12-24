@@ -17,27 +17,11 @@ concurrency:
 permissions:
   contents: read
 
+# Three jobs rather than one so the two slow suites do not wait for each other.
+# The deploy waits for the whole workflow, so it still needs all of them.
 jobs:
   check:
     runs-on: ubuntu-latest
-
-    # The API tests run against a real Postgres rather than a fake query layer:
-    # the inheritance resolution view and the special-date CHECK constraints
-    # carry a lot of this app's logic, and a fake would cover none of it.
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: directory
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
 
     steps:
       - name: Checkout
@@ -58,16 +42,76 @@ jobs:
       - name: Typecheck
         run: npm run typecheck --workspaces --if-present
 
+      - name: Test the infrastructure
+        run: npm test -w infra
+
+  test-api:
+    runs-on: ubuntu-latest
+
+    # The API tests run against a real Postgres rather than a fake query layer:
+    # the inheritance resolution view and the special-date CHECK constraints
+    # carry a lot of this app's logic, and a fake would cover none of it.
+    #
+    # Its data lives in memory (--tmpfs): every test truncates every table, and
+    # there is nothing here worth waiting for a disk to keep.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: directory
+        ports:
+          - 5432:5432
+        options: >-
+          --tmpfs /var/lib/postgresql/data
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: ".nvmrc"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test the API
+        run: npm test -w api
+        env:
+          DB_HOST: localhost
+          DB_PORT: "5432"
+          DB_USER: postgres
+          DB_PASSWORD: postgres
+
+  test-app:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: ".nvmrc"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
       - name: Build the SPA
         # Catches anything that typechecks but will not bundle. Ahead of the
         # tests, not after them, because app/test/serviceWorker.test.ts asserts
         # on dist/sw.js and skips when there is no build to read.
         run: npm run build:app
 
-      - name: Test
-        run: npm test
-        env:
-          DB_HOST: localhost
-          DB_PORT: "5432"
-          DB_USER: postgres
-          DB_PASSWORD: postgres
+      - name: Test the app
+        run: npm test -w app
