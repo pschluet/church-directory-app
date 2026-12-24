@@ -438,7 +438,7 @@ npm test                                # 1124 tests across api, app and infra
 ```
 
 The API tests run against a real Postgres (`directory_test`, migrated automatically by
-`api/test/globalSetup.ts`) rather than a fake query layer, because the inheritance
+`api/test/globalSetup.ts` and copied once per test worker, so files can run in parallel) rather than a fake query layer, because the inheritance
 resolution view and the special-date CHECK constraints carry a lot of the logic. If
 Postgres is not running they skip with a warning, so `npm test` still works offline.
 

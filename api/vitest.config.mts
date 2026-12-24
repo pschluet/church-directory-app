@@ -1,3 +1,4 @@
+import { availableParallelism } from "node:os";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
@@ -5,11 +6,12 @@ export default defineConfig({
     environment: "node",
     include: ["test/**/*.test.ts"],
     setupFiles: ["./test/setup.ts"],
-    // The database is created and migrated once, here, rather than per file.
+    // The database is created and migrated once, here, then copied per worker.
     globalSetup: ["./test/globalSetup.ts"],
-    // The database-backed suites truncate between tests, so they must not run
-    // concurrently with each other.
-    fileParallelism: false,
+    // Set explicitly because globalSetup makes one database per worker and needs
+    // the number. Capped because each worker can hold nine connections (the
+    // app's pool and the test helper's) and Postgres allows 100 by default.
+    maxWorkers: Math.min(availableParallelism(), 8),
     // Injected here rather than read from a real .env so every test file sees
     // them before its top-level imports run -- db.ts / photos.ts / cognito.ts
     // read process.env at module load.
