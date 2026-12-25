@@ -69,7 +69,12 @@ beforeEach(() => {
   reload.mockClear();
 });
 
-const LOADING_SCREENS = { selection: { kind: "PRESET", preset: "PASCHA" }, screens: [] };
+const LOADING_SCREENS = {
+  selection: { kind: "PRESET", preset: "PASCHA" },
+  seconds: 3,
+  exit: "FADE",
+  screens: [],
+};
 
 describe("The loading screen section", () => {
   it.each([false, true])(

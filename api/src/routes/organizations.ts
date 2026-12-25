@@ -9,8 +9,11 @@ import {
   LOADING_SCREEN_ANIMATION_LABELS,
   LOADING_SCREEN_ARTWORK_LABELS,
   LOADING_SCREEN_BACKGROUND_LABELS,
+  LOADING_SCREEN_EXIT_LABELS,
   LOADING_SCREEN_PRESETS,
+  loadingScreenSecondsLabel,
   loadingScreenSelectionSchema,
+  loadingScreenTimingSchema,
   loadingScreenWriteSchema,
   normalizeFriendEmail,
   organizationAddressSchema,
@@ -28,7 +31,7 @@ import { addressToLine, resolveAddress } from "../services/addresses";
 import { deletePhoto, loadingScreenImagePrefix } from "../photos";
 import {
   LOADING_SCREEN_COLUMNS,
-  loadingScreenSelection,
+  loadingScreenSettings,
   toSavedLoadingScreen,
   type LoadingScreenRow,
 } from "../services/loading-screens";
@@ -525,15 +528,15 @@ async function discardLoadingScreenImage(db: Queryable, photoKey: string | null)
 routes.get("/current/loading-screens", requireRole("ADMIN"), async (c) => {
   const db = c.get("db");
   const organizationId = requireOrganizationId(c);
-  const [selection, { rows }] = await Promise.all([
-    loadingScreenSelection(db, organizationId),
+  const [settings, { rows }] = await Promise.all([
+    loadingScreenSettings(db, organizationId),
     db.query<LoadingScreenRow>(
       `select ${LOADING_SCREEN_COLUMNS} from loading_screens
         where organization_id = $1 order by created_at, id`,
       [organizationId]
     ),
   ]);
-  const body: LoadingScreensDto = { selection, screens: rows.map(toSavedLoadingScreen) };
+  const body: LoadingScreensDto = { ...settings, screens: rows.map(toSavedLoadingScreen) };
   return c.json(body);
 });
 
@@ -562,6 +565,31 @@ routes.put("/current/loading-screen", requireRole("ADMIN"), async (c) => {
     changes: { loadingScreen: name },
   });
   return c.json(selection);
+});
+
+/** How long it stays and how it goes, for whichever screen is in use. */
+routes.put("/current/loading-screen-timing", requireRole("ADMIN"), async (c) => {
+  const db = c.get("db");
+  const organizationId = requireOrganizationId(c);
+  const { seconds, exit } = loadingScreenTimingSchema.parse(await c.req.json());
+
+  await db.query(
+    `update organizations
+        set loading_screen_seconds = coalesce($2, loading_screen_seconds),
+            loading_screen_exit = coalesce($3, loading_screen_exit)
+      where id = $1`,
+    [organizationId, seconds ?? null, exit ?? null]
+  );
+  await audit(db, c.get("caller"), {
+    action: "organization.setLoadingScreenTiming",
+    entityType: "organization",
+    entityId: organizationId,
+    changes: {
+      ...(seconds === undefined ? {} : { duration: loadingScreenSecondsLabel(seconds) }),
+      ...(exit === undefined ? {} : { endingAnimation: LOADING_SCREEN_EXIT_LABELS[exit] }),
+    },
+  });
+  return c.json({ seconds, exit });
 });
 
 routes.post("/current/loading-screens", requireRole("ADMIN"), async (c) => {

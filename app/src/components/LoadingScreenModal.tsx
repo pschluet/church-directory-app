@@ -8,19 +8,25 @@ import {
   LOADING_SCREEN_ARTWORK_LABELS,
   LOADING_SCREEN_BACKGROUNDS,
   LOADING_SCREEN_BACKGROUND_LABELS,
+  LOADING_SCREEN_EXITS,
+  LOADING_SCREEN_EXIT_LABELS,
   LOADING_SCREEN_GREETING_MAX,
   LOADING_SCREEN_NAME_MAX,
   LOADING_SCREEN_PRESETS,
   LOADING_SCREEN_PRESET_KEYS,
+  LOADING_SCREEN_SECONDS_MAX,
+  loadingScreenSecondsLabel,
   loadingScreenWriteSchema,
   type LoadingScreenDesign,
   type LoadingScreenSelection,
+  type LoadingScreenTiming,
   type LoadingScreensDto,
   type SavedLoadingScreenDto,
 } from "@shared";
 import { api } from "../lib/api";
 import { qk } from "../lib/queryKeys";
 import { useMe } from "../context/MeContext";
+import { LoadingScreenRun } from "./LaunchScreen";
 import { LoadingScreen, LoadingScreenPreview } from "./LoadingScreen";
 import { PlusIcon } from "./navIcons";
 import { Badge, Button, ConfirmDialog, Field, Modal, Select, inputClass } from "./ui";
@@ -39,6 +45,11 @@ const BLANK: Draft = {
   animation: "FADE",
   background: "NIGHT",
 };
+
+const DURATIONS = Array.from({ length: LOADING_SCREEN_SECONDS_MAX + 1 }, (_, seconds) => ({
+  value: String(seconds),
+  label: loadingScreenSecondsLabel(seconds),
+}));
 
 function options<T extends string>(values: readonly T[], labels: Record<T, string>) {
   return values.map((value) => ({ value, label: labels[value] }));
@@ -94,6 +105,7 @@ function Gallery({
 }) {
   const refresh = useRefresh();
   const [error, setError] = useState<string | null>(null);
+  const [playing, setPlaying] = useState(false);
   const [deleting, setDeleting] = useState<SavedLoadingScreenDto | null>(null);
 
   const choose = useMutation({
@@ -103,6 +115,23 @@ function Gallery({
     onSuccess: refresh,
     onError: (err: Error) => setError(err.message),
   });
+  const setTiming = useMutation({
+    mutationFn: (timing: LoadingScreenTiming) =>
+      api("/organizations/current/loading-screen-timing", { method: "PUT", body: timing }),
+    onMutate: () => setError(null),
+    onSuccess: refresh,
+    onError: (err: Error) => setError(err.message),
+  });
+  // What was just picked shows at once, rather than when the save comes back.
+  const { seconds, exit } = { ...data, ...(setTiming.isPending ? setTiming.variables : {}) };
+  const { selection } = data;
+  /** The one in use; null for the plain spinner, which has no timing to set. */
+  const active =
+    selection.kind === "PRESET"
+      ? LOADING_SCREEN_PRESETS[selection.preset]
+      : selection.kind === "CUSTOM"
+        ? (data.screens.find((screen) => screen.id === selection.id) ?? null)
+        : null;
   const remove = useMutation({
     mutationFn: (id: string) =>
       api(`/organizations/current/loading-screens/${id}`, { method: "DELETE" }),
@@ -111,7 +140,7 @@ function Gallery({
     onError: (err: Error) => setError(err.message),
     onSettled: () => setDeleting(null),
   });
-  const busy = choose.isPending || remove.isPending;
+  const busy = choose.isPending || remove.isPending || setTiming.isPending;
 
   const card = (
     name: string,
@@ -165,10 +194,38 @@ function Gallery({
   );
 
   return (
-    <Modal wide title="Loading screen" onClose={onClose} dismissable={!deleting}>
+    <Modal wide title="Loading screen" onClose={onClose} dismissable={!deleting && !playing}>
       <p className="text-ink-muted">
         What everyone in your church sees while the app opens. After you change it, people see the
         new one the second time they open the app.
+      </p>
+      <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+        <Field label="Show it for">
+          <Select
+            aria-label="Show it for"
+            disabled={busy || !active}
+            value={active ? String(seconds) : "0"}
+            onChange={(value) => setTiming.mutate({ seconds: Number(value) })}
+            options={DURATIONS}
+          />
+        </Field>
+        <Field label="Ending animation">
+          <Select
+            aria-label="Ending animation"
+            disabled={busy || !active}
+            value={active ? exit : "NONE"}
+            onChange={(value) => setTiming.mutate({ exit: value })}
+            options={options(LOADING_SCREEN_EXITS, LOADING_SCREEN_EXIT_LABELS)}
+          />
+        </Field>
+        <Button variant="secondary" disabled={busy || !active} onClick={() => setPlaying(true)}>
+          Preview
+        </Button>
+      </div>
+      <p className="mt-1 text-sm text-ink-muted">
+        {active
+          ? "These apply to whichever screen is in use. Anyone can tap to skip it."
+          : "The default goes as soon as the app is ready. Choose another screen to set these."}
       </p>
       {error && (
         <p role="alert" className="mt-3 font-bold text-primary">
@@ -219,6 +276,9 @@ function Gallery({
         </li>
       </ul>
 
+      {playing && active && (
+        <LoadingScreenRun design={{ ...active, seconds, exit }} onGone={() => setPlaying(false)} />
+      )}
       {deleting && (
         <ConfirmDialog
           title={`Delete “${deleting.name}”?`}

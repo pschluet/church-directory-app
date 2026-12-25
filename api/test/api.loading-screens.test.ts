@@ -10,6 +10,8 @@ const hasDb = inject("hasDatabase");
 const LIBRARY = "/api/organizations/current/loading-screens";
 const CHOICE = "/api/organizations/current/loading-screen";
 
+const TIMING = "/api/organizations/current/loading-screen-timing";
+
 const DESIGN = {
   name: "Lent",
   artwork: "NONE",
@@ -48,7 +50,12 @@ describe.skipIf(!hasDb)("loading screens", () => {
 
   it("starts on the default, with nothing saved", async () => {
     const res = await as(admin).call("GET", LIBRARY);
-    expect(res.body).toEqual({ selection: { kind: "DEFAULT" }, screens: [] });
+    expect(res.body).toEqual({
+      selection: { kind: "DEFAULT" },
+      seconds: 3,
+      exit: "FADE",
+      screens: [],
+    });
     expect(await screenOf(member)).toBeNull();
   });
 
@@ -63,6 +70,37 @@ describe.skipIf(!hasDb)("loading screens", () => {
 
     await as(admin).call("PUT", CHOICE, { kind: "DEFAULT" });
     expect(await screenOf(member)).toBeNull();
+  });
+
+  it("lasts three seconds until the church says otherwise, down to no wait at all", async () => {
+    for (const user of [admin, otherAdmin]) {
+      await as(user).call("PUT", CHOICE, { kind: "PRESET", preset: "CHRISTMAS" });
+    }
+    expect((await screenOf(member)).seconds).toBe(3);
+    for (const seconds of [10, 0]) {
+      expect((await as(admin).call("PUT", TIMING, { seconds })).status).toBe(200);
+      expect((await screenOf(member)).seconds).toBe(seconds);
+    }
+    expect((await screenOf(otherAdmin)).seconds).toBe(3);
+
+    // The church's, not the screen's: choosing another keeps it.
+    await as(admin).call("PUT", CHOICE, { kind: "PRESET", preset: "PASCHA" });
+    expect((await screenOf(member)).seconds).toBe(0);
+
+    for (const seconds of [-1, 11, 2.5, "3", null]) {
+      expect((await as(admin).call("PUT", TIMING, { seconds })).status).toBe(400);
+    }
+  });
+
+  it("goes the way the church chose, without disturbing how long it stays", async () => {
+    await as(admin).call("PUT", CHOICE, { kind: "PRESET", preset: "CHRISTMAS" });
+    expect((await screenOf(member)).exit).toBe("FADE");
+    await as(admin).call("PUT", TIMING, { seconds: 5 });
+    expect((await as(admin).call("PUT", TIMING, { exit: "CIRCLE" })).status).toBe(200);
+    expect(await screenOf(member)).toMatchObject({ seconds: 5, exit: "CIRCLE" });
+    for (const bad of [{ exit: "EXPLODE" }, {}]) {
+      expect((await as(admin).call("PUT", TIMING, bad)).status).toBe(400);
+    }
   });
 
   it("saves without using, then uses, edits and deletes", async () => {
@@ -80,6 +118,8 @@ describe.skipIf(!hasDb)("loading screens", () => {
     expect((await as(admin).call("DELETE", `${LIBRARY}/${id}`)).status).toBe(204);
     expect((await as(admin).call("GET", LIBRARY)).body).toEqual({
       selection: { kind: "DEFAULT" },
+      seconds: 3,
+      exit: "FADE",
       screens: [],
     });
     expect(await screenOf(member)).toBeNull();
@@ -135,6 +175,7 @@ describe.skipIf(!hasDb)("loading screens", () => {
       ["PATCH", `${LIBRARY}/${id}`, DESIGN],
       ["DELETE", `${LIBRARY}/${id}`, undefined],
       ["PUT", CHOICE, { kind: "DEFAULT" }],
+      ["PUT", TIMING, { seconds: 5 }],
       ["POST", "/api/uploads/loading-screen-image", {}],
     ] as const) {
       expect((await as(member).call(method, path, body)).status).toBe(403);
@@ -154,14 +195,16 @@ describe.skipIf(!hasDb)("loading screens", () => {
     const id = (await as(admin).call("POST", LIBRARY, DESIGN)).body.id;
     await as(admin).call("PATCH", `${LIBRARY}/${id}`, DESIGN);
     await as(admin).call("PUT", CHOICE, { kind: "CUSTOM", id });
+    await as(admin).call("PUT", TIMING, { seconds: 0 });
     await as(admin).call("DELETE", `${LIBRARY}/${id}`);
     const { rows } = await db.query<{ action: string }>(
-      "select action from audit_log where action like '%LoadingScreen' order by created_at, id"
+      "select action from audit_log where action like '%LoadingScreen%' order by created_at, id"
     );
     expect(rows.map((row) => row.action).sort()).toEqual([
       "organization.chooseLoadingScreen",
       "organization.createLoadingScreen",
       "organization.deleteLoadingScreen",
+      "organization.setLoadingScreenTiming",
       "organization.updateLoadingScreen",
     ]);
   });

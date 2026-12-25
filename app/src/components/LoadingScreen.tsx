@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import type { LoadingScreenBackground, LoadingScreenDesign } from "@shared";
+import type { LoadingScreenBackground, LoadingScreenDesign, LoadingScreenExit } from "@shared";
 import { BethlehemArt, PaschaCrossArt } from "./loadingScreenArt";
 import { useDismissable } from "./ui";
 
@@ -100,20 +100,25 @@ export function LoadingScreen({
 export function FullScreenLoadingScreen({
   design,
   leaving = false,
+  exit = "NONE",
+  exitMs = 0,
   skipLabel,
   onSkip,
 }: {
   design: LoadingScreenDesign;
-  /** Fading out, and already letting taps through to what is underneath. */
+  /** On its way out, and already letting taps through to what is underneath. */
   leaving?: boolean;
+  /** How it goes (see theme.css), and how long that takes. */
+  exit?: LoadingScreenExit;
+  exitMs?: number;
   skipLabel: string;
   onSkip: () => void;
 }) {
   return createPortal(
     <div
-      className={`fixed inset-0 z-[70] transition-opacity duration-300 ${
-        leaving ? "pointer-events-none opacity-0" : ""
-      }`}
+      className="loading-overlay fixed inset-0 z-[70]"
+      data-leaving={leaving ? exit : undefined}
+      style={{ animationDuration: `${exitMs}ms` }}
     >
       <div role="status" className="h-full">
         <LoadingScreen design={design} />

@@ -254,6 +254,7 @@ export const AUDIT_ACTIONS = [
   "organization.removeFriendEmail",
   "organization.updateFriendEmail",
   "organization.chooseLoadingScreen",
+  "organization.setLoadingScreenTiming",
   "organization.createLoadingScreen",
   "organization.updateLoadingScreen",
   "organization.deleteLoadingScreen",
@@ -335,6 +336,7 @@ const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   "organization.removeFriendEmail": "Removed from the Friends email list",
   "organization.updateFriendEmail": "Changed a name on the Friends email list",
   "organization.chooseLoadingScreen": "Loading screen chosen",
+  "organization.setLoadingScreenTiming": "Loading screen timing changed",
   "organization.createLoadingScreen": "Loading screen created",
   "organization.updateLoadingScreen": "Loading screen edited",
   "organization.deleteLoadingScreen": "Loading screen deleted",
@@ -2555,6 +2557,50 @@ export const loadingScreenDesignSchema = z.object({
 });
 export type LoadingScreenDesign = z.infer<typeof loadingScreenDesignSchema>;
 
+/**
+ * The least time a church's loading screen stays up, in whole seconds. One
+ * setting for whichever screen is in use; 0 is "as fast as possible".
+ */
+export const LOADING_SCREEN_SECONDS_MAX = 10;
+export const LOADING_SCREEN_SECONDS_DEFAULT = 3;
+const loadingScreenSecondsSchema = z.number().int().min(0).max(LOADING_SCREEN_SECONDS_MAX);
+
+/** How it gives way to the app: the church's setting too, beside the time. */
+export const LOADING_SCREEN_EXITS = ["FADE", "ZOOM", "SLIDE", "CIRCLE", "NONE"] as const;
+export type LoadingScreenExit = (typeof LOADING_SCREEN_EXITS)[number];
+export const LOADING_SCREEN_EXIT_LABELS: Record<LoadingScreenExit, string> = {
+  FADE: "Fade out",
+  ZOOM: "Zoom through",
+  SLIDE: "Slide up",
+  CIRCLE: "Closing circle",
+  NONE: "None",
+};
+
+/** Either or both; what is left out stays as it is. */
+export const loadingScreenTimingSchema = z
+  .object({
+    seconds: loadingScreenSecondsSchema.optional(),
+    exit: z.enum(LOADING_SCREEN_EXITS).optional(),
+  })
+  .refine((v) => v.seconds !== undefined || v.exit !== undefined, {
+    message: "Nothing to change",
+  });
+export type LoadingScreenTiming = z.infer<typeof loadingScreenTimingSchema>;
+
+/** "As fast as possible", "1 second", "3 seconds". */
+export function loadingScreenSecondsLabel(seconds: number): string {
+  if (seconds === 0) return "As fast as possible";
+  return `${seconds} ${seconds === 1 ? "second" : "seconds"}`;
+}
+
+/** What `/me` carries and the SPA remembers: the design, how long to show it, and how it goes. */
+export const launchLoadingScreenSchema = loadingScreenDesignSchema.extend({
+  // Defaulted, for a device still holding one from before there were settings.
+  seconds: loadingScreenSecondsSchema.default(LOADING_SCREEN_SECONDS_DEFAULT),
+  exit: z.enum(LOADING_SCREEN_EXITS).default("FADE"),
+});
+export type LaunchLoadingScreen = z.infer<typeof launchLoadingScreenSchema>;
+
 export const LOADING_SCREEN_PRESET_KEYS = ["CHRISTMAS", "PASCHA"] as const;
 export type LoadingScreenPreset = (typeof LOADING_SCREEN_PRESET_KEYS)[number];
 
@@ -2618,6 +2664,9 @@ export interface SavedLoadingScreenDto extends LoadingScreenDesign {
 
 export interface LoadingScreensDto {
   selection: LoadingScreenSelection;
+  /** The church's settings, kept even while the default spinner ignores them. */
+  seconds: number;
+  exit: LoadingScreenExit;
   screens: SavedLoadingScreenDto[];
 }
 
@@ -2988,7 +3037,7 @@ export interface MeDto {
    * spinner. The SPA remembers it for the *next* open, since the screen is up
    * before this response can arrive.
    */
-  loadingScreen: LoadingScreenDesign | null;
+  loadingScreen: LaunchLoadingScreen | null;
 }
 
 // ---------------------------------------------------------------------------

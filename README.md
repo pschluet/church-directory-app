@@ -37,7 +37,9 @@ Accounts are invite-only, created by a parish administrator.
   "Christ is Risen!"), or one of the church's own with its own image, text and animation. The
   standard ones are defined once, in `LOADING_SCREEN_PRESETS` (`api/src/types.ts`), and
   customizing one saves a copy to the church's library (`loading_screens`, V49). It lies over the
-  app for at least two seconds while the app loads underneath, and a tap skips it. Each device
+  app while the app loads underneath, for at least the time the church has set (three seconds to
+  begin with, down to "as fast as possible"), then gives way to it with the ending animation the church
+  picked; a tap skips it. Each device
   shows the one `/api/me` last gave it, so **a change is seen the second time somebody opens the
   app**, not the first.
 - **Going back:** the app is a stack. A left chevron appears in the top left of the header
