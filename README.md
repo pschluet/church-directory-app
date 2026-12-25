@@ -28,6 +28,18 @@ Accounts are invite-only, created by a parish administrator.
   with no name, address or phone number attached, useless without a session, and gone when
   the tab closes. Signing out removes both regardless, beside the `queryClient.clear()` that
   is there for the same reason.
+  A third is ours: the church's loading screen (`app/src/lib/loadingScreen.ts`), in
+  `localStorage` because it is on screen before the app knows who is signed in. It is a
+  greeting, a few style choices and the path of a picture, with nothing about any member, and
+  signing out removes it.
+- **Loading screen:** an administrator chooses what members see while the app opens, from
+  *Church Settings*: the plain spinner, a standard one (Christmas, "Christ is Born!"; Pascha,
+  "Christ is Risen!"), or one of the church's own with its own image, text and animation. The
+  standard ones are defined once, in `LOADING_SCREEN_PRESETS` (`api/src/types.ts`), and
+  customizing one saves a copy to the church's library (`loading_screens`, V49). It lies over the
+  app for at least two seconds while the app loads underneath, and a tap skips it. Each device
+  shows the one `/api/me` last gave it, so **a change is seen the second time somebody opens the
+  app**, not the first.
 - **Going back:** the app is a stack. A left chevron appears in the top left of the header
   once you have moved off the page you started on, and walks back to it; going back slides
   the current page away to the right to uncover the previous one, which returns with its

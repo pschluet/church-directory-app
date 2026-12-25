@@ -1,21 +1,37 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { requireOrganizationId, requireRole, type AppEnv } from "../auth";
-import { one } from "../db";
+import { one, type Queryable } from "../db";
 import { audit } from "../audit";
 import {
   friendEmailsAddSchema,
   friendEmailUpdateSchema,
+  LOADING_SCREEN_ANIMATION_LABELS,
+  LOADING_SCREEN_ARTWORK_LABELS,
+  LOADING_SCREEN_BACKGROUND_LABELS,
+  LOADING_SCREEN_PRESETS,
+  loadingScreenSelectionSchema,
+  loadingScreenWriteSchema,
   normalizeFriendEmail,
   organizationAddressSchema,
   organizationWriteSchema,
   uuidSchema,
   type FriendEmailDto,
   type FriendEmailsAddResultDto,
+  type LoadingScreensDto,
+  type LoadingScreenSelection,
+  type LoadingScreenWrite,
   type OrganizationAddressDto,
   type OrganizationDto,
 } from "../types";
 import { addressToLine, resolveAddress } from "../services/addresses";
+import { deletePhoto, loadingScreenImagePrefix } from "../photos";
+import {
+  LOADING_SCREEN_COLUMNS,
+  loadingScreenSelection,
+  toSavedLoadingScreen,
+  type LoadingScreenRow,
+} from "../services/loading-screens";
 
 /**
  * Organizations -- the tenants. A super admin creates them, renames them and
@@ -449,6 +465,213 @@ routes.delete("/current/friend-emails/:id", requireRole("ADMIN"), async (c) => {
     entityId: organizationId,
     changes: { email: removed.email },
   });
+  return c.body(null, 204);
+});
+
+/**
+ * Loading screens: what the church's members see while the app opens (see
+ * V49__loading_screens.sql). The library is kept by administrators for the
+ * parish they are acting in, so `/current`, like the two above.
+ */
+
+/** The caller has already checked that a custom screen is this church's. */
+async function selectLoadingScreen(
+  db: Queryable,
+  organizationId: string,
+  selection: LoadingScreenSelection
+): Promise<void> {
+  await db.query(
+    `update organizations set loading_screen_preset = $2, loading_screen_id = $3 where id = $1`,
+    [
+      organizationId,
+      selection.kind === "PRESET" ? selection.preset : null,
+      selection.kind === "CUSTOM" ? selection.id : null,
+    ]
+  );
+}
+
+/** The key names the church, so nobody can show -- or delete -- another's picture. */
+function assertLoadingScreenImage(organizationId: string, photoKey: string | null): void {
+  if (photoKey === null) return;
+  const prefix = loadingScreenImagePrefix(organizationId);
+  if (!photoKey.startsWith(prefix) || !/^[0-9A-Z]+\/$/.test(photoKey.slice(prefix.length))) {
+    throw new HTTPException(400, { message: "That image does not belong to this church" });
+  }
+}
+
+/** For the audit log, in the words the page uses. */
+function loadingScreenChanges(payload: LoadingScreenWrite): Record<string, unknown> {
+  return {
+    name: payload.name,
+    text: payload.greeting,
+    picture: LOADING_SCREEN_ARTWORK_LABELS[payload.artwork],
+    animation: LOADING_SCREEN_ANIMATION_LABELS[payload.animation],
+    background: LOADING_SCREEN_BACKGROUND_LABELS[payload.background],
+    ...(payload.use ? { inUse: true } : {}),
+  };
+}
+
+/** Removes a picture no loading screen shows any more. After the commit, never before. */
+async function discardLoadingScreenImage(db: Queryable, photoKey: string | null): Promise<void> {
+  if (!photoKey) return;
+  const stillUsed = await one<{ id: string }>(
+    db,
+    "select id from loading_screens where photo_key = $1 limit 1",
+    [photoKey]
+  );
+  if (!stillUsed) await deletePhoto(photoKey);
+}
+
+routes.get("/current/loading-screens", requireRole("ADMIN"), async (c) => {
+  const db = c.get("db");
+  const organizationId = requireOrganizationId(c);
+  const [selection, { rows }] = await Promise.all([
+    loadingScreenSelection(db, organizationId),
+    db.query<LoadingScreenRow>(
+      `select ${LOADING_SCREEN_COLUMNS} from loading_screens
+        where organization_id = $1 order by created_at, id`,
+      [organizationId]
+    ),
+  ]);
+  const body: LoadingScreensDto = { selection, screens: rows.map(toSavedLoadingScreen) };
+  return c.json(body);
+});
+
+routes.put("/current/loading-screen", requireRole("ADMIN"), async (c) => {
+  const db = c.get("db");
+  const organizationId = requireOrganizationId(c);
+  const selection = loadingScreenSelectionSchema.parse(await c.req.json());
+
+  let name = "Default";
+  if (selection.kind === "PRESET") name = LOADING_SCREEN_PRESETS[selection.preset].name;
+  if (selection.kind === "CUSTOM") {
+    const row = await one<{ name: string }>(
+      db,
+      "select name from loading_screens where id = $1 and organization_id = $2",
+      [selection.id, organizationId]
+    );
+    if (!row) throw new HTTPException(404, { message: "Loading screen not found" });
+    name = row.name;
+  }
+
+  await selectLoadingScreen(db, organizationId, selection);
+  await audit(db, c.get("caller"), {
+    action: "organization.chooseLoadingScreen",
+    entityType: "organization",
+    entityId: organizationId,
+    changes: { loadingScreen: name },
+  });
+  return c.json(selection);
+});
+
+routes.post("/current/loading-screens", requireRole("ADMIN"), async (c) => {
+  const caller = c.get("caller");
+  const organizationId = requireOrganizationId(c);
+  const payload = loadingScreenWriteSchema.parse(await c.req.json());
+  assertLoadingScreenImage(organizationId, payload.photoKey);
+
+  const row = await c.get("db").transaction(async (tx) => {
+    const created = await one<LoadingScreenRow>(
+      tx,
+      `insert into loading_screens
+         (organization_id, name, artwork, photo_key, greeting, animation, background,
+          created_by_person_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8)
+       returning ${LOADING_SCREEN_COLUMNS}`,
+      [
+        organizationId,
+        payload.name,
+        payload.artwork,
+        payload.photoKey,
+        payload.greeting,
+        payload.animation,
+        payload.background,
+        caller.personId,
+      ]
+    );
+    if (!created) throw new HTTPException(500, { message: "Could not save that loading screen" });
+    if (payload.use) {
+      await selectLoadingScreen(tx, organizationId, { kind: "CUSTOM", id: created.id });
+    }
+    await audit(tx, caller, {
+      action: "organization.createLoadingScreen",
+      entityType: "organization",
+      entityId: organizationId,
+      changes: loadingScreenChanges(payload),
+    });
+    return created;
+  });
+  return c.json(toSavedLoadingScreen(row), 201);
+});
+
+routes.patch("/current/loading-screens/:id", requireRole("ADMIN"), async (c) => {
+  const caller = c.get("caller");
+  const db = c.get("db");
+  const organizationId = requireOrganizationId(c);
+  const id = uuidSchema.parse(c.req.param("id"));
+  const payload = loadingScreenWriteSchema.parse(await c.req.json());
+  assertLoadingScreenImage(organizationId, payload.photoKey);
+
+  const { row, previousKey } = await db.transaction(async (tx) => {
+    const before = await one<{ photo_key: string | null }>(
+      tx,
+      `select photo_key from loading_screens
+        where id = $1 and organization_id = $2 for update`,
+      [id, organizationId]
+    );
+    const updated = await one<LoadingScreenRow>(
+      tx,
+      `update loading_screens
+          set name = $3, artwork = $4, photo_key = $5, greeting = $6, animation = $7,
+              background = $8, updated_at = now()
+        where id = $1 and organization_id = $2
+        returning ${LOADING_SCREEN_COLUMNS}`,
+      [
+        id,
+        organizationId,
+        payload.name,
+        payload.artwork,
+        payload.photoKey,
+        payload.greeting,
+        payload.animation,
+        payload.background,
+      ]
+    );
+    if (!before || !updated) throw new HTTPException(404, { message: "Loading screen not found" });
+    if (payload.use) await selectLoadingScreen(tx, organizationId, { kind: "CUSTOM", id });
+    await audit(tx, caller, {
+      action: "organization.updateLoadingScreen",
+      entityType: "organization",
+      entityId: organizationId,
+      changes: loadingScreenChanges(payload),
+    });
+    return { row: updated, previousKey: before.photo_key };
+  });
+  if (previousKey !== row.photo_key) await discardLoadingScreenImage(db, previousKey);
+  return c.json(toSavedLoadingScreen(row));
+});
+
+/** If it is the one in use, the foreign key puts the church back on the default. */
+routes.delete("/current/loading-screens/:id", requireRole("ADMIN"), async (c) => {
+  const db = c.get("db");
+  const organizationId = requireOrganizationId(c);
+  const id = uuidSchema.parse(c.req.param("id"));
+
+  const removed = await one<{ name: string; photo_key: string | null }>(
+    db,
+    `delete from loading_screens where id = $1 and organization_id = $2
+     returning name, photo_key`,
+    [id, organizationId]
+  );
+  if (!removed) throw new HTTPException(404, { message: "Loading screen not found" });
+
+  await audit(db, c.get("caller"), {
+    action: "organization.deleteLoadingScreen",
+    entityType: "organization",
+    entityId: organizationId,
+    changes: { name: removed.name },
+  });
+  await discardLoadingScreenImage(db, removed.photo_key);
   return c.body(null, 204);
 });
 

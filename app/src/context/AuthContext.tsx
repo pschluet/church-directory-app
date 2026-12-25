@@ -18,6 +18,7 @@ import {
 import { Hub } from "aws-amplify/utils";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, DEV_AUTH, SIGNED_OUT_EVENT } from "../lib/api";
+import { rememberLoadingScreen } from "../lib/loadingScreen";
 import { registeredSubscription } from "../lib/push";
 import { syncAppBadge } from "../lib/appBadge";
 
@@ -204,6 +205,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // The icon's count was the last member's; on a shared phone the next one
     // should not see it.
     syncAppBadge(0);
+    // Nor the last one's church.
+    rememberLoadingScreen(null);
     // Otherwise the next person to sign in on this tab reads the last one's
     // directory straight out of memory before their own /me lands.
     queryClient.clear();

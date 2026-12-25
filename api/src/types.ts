@@ -253,6 +253,10 @@ export const AUDIT_ACTIONS = [
   "organization.addFriendEmails",
   "organization.removeFriendEmail",
   "organization.updateFriendEmail",
+  "organization.chooseLoadingScreen",
+  "organization.createLoadingScreen",
+  "organization.updateLoadingScreen",
+  "organization.deleteLoadingScreen",
 
   "prayerRequest.create",
   "prayerRequest.post",
@@ -330,6 +334,10 @@ const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   "organization.addFriendEmails": "Added to the Friends email list",
   "organization.removeFriendEmail": "Removed from the Friends email list",
   "organization.updateFriendEmail": "Changed a name on the Friends email list",
+  "organization.chooseLoadingScreen": "Loading screen chosen",
+  "organization.createLoadingScreen": "Loading screen created",
+  "organization.updateLoadingScreen": "Loading screen edited",
+  "organization.deleteLoadingScreen": "Loading screen deleted",
 
   "prayerRequest.create": "Prayer request submitted",
   "prayerRequest.post": "Prayer request posted",
@@ -2487,6 +2495,133 @@ export type OrganizationWrite = z.infer<typeof organizationWriteSchema>;
  * Map View switch.
  */
 // ---------------------------------------------------------------------------
+// Loading screens
+// ---------------------------------------------------------------------------
+
+/** The picture: one drawn in the app, one the church uploaded, or none. */
+export const LOADING_SCREEN_ARTWORKS = ["CHRISTMAS", "PASCHA", "IMAGE", "NONE"] as const;
+export type LoadingScreenArtwork = (typeof LOADING_SCREEN_ARTWORKS)[number];
+export const LOADING_SCREEN_ARTWORK_LABELS: Record<LoadingScreenArtwork, string> = {
+  CHRISTMAS: "Bethlehem star",
+  PASCHA: "Orthodox cross",
+  IMAGE: "Your own image",
+  NONE: "No picture",
+};
+
+export const LOADING_SCREEN_ANIMATIONS = ["NONE", "FADE", "ZOOM", "GLOW", "SNOW"] as const;
+export type LoadingScreenAnimation = (typeof LOADING_SCREEN_ANIMATIONS)[number];
+export const LOADING_SCREEN_ANIMATION_LABELS: Record<LoadingScreenAnimation, string> = {
+  NONE: "None",
+  FADE: "Fade in",
+  ZOOM: "Gentle zoom",
+  GLOW: "Glowing light",
+  SNOW: "Falling snow",
+};
+
+/** A fixed set rather than any colour, so the white greeting is always readable. */
+export const LOADING_SCREEN_BACKGROUNDS = [
+  "NIGHT",
+  "RED",
+  "GOLD",
+  "GREEN",
+  "PURPLE",
+  "CHARCOAL",
+] as const;
+export type LoadingScreenBackground = (typeof LOADING_SCREEN_BACKGROUNDS)[number];
+export const LOADING_SCREEN_BACKGROUND_LABELS: Record<LoadingScreenBackground, string> = {
+  NIGHT: "Night blue",
+  RED: "Liturgical red",
+  GOLD: "Deep gold",
+  GREEN: "Green",
+  PURPLE: "Purple",
+  CHARCOAL: "Charcoal",
+};
+
+export const LOADING_SCREEN_GREETING_MAX = 80;
+export const LOADING_SCREEN_NAME_MAX = 60;
+
+/**
+ * Everything needed to draw one. A schema as well as a type because the SPA
+ * keeps the last one it was given in localStorage and has to check what it
+ * reads back.
+ */
+export const loadingScreenDesignSchema = z.object({
+  artwork: z.enum(LOADING_SCREEN_ARTWORKS),
+  /** Only for `IMAGE`: a same-origin /photos/ path. */
+  imageUrl: z.string().startsWith("/photos/").nullable(),
+  greeting: z.string().max(LOADING_SCREEN_GREETING_MAX),
+  animation: z.enum(LOADING_SCREEN_ANIMATIONS),
+  background: z.enum(LOADING_SCREEN_BACKGROUNDS),
+});
+export type LoadingScreenDesign = z.infer<typeof loadingScreenDesignSchema>;
+
+export const LOADING_SCREEN_PRESET_KEYS = ["CHRISTMAS", "PASCHA"] as const;
+export type LoadingScreenPreset = (typeof LOADING_SCREEN_PRESET_KEYS)[number];
+
+/** The standard screens. Customizing one saves a copy; these never change. */
+export const LOADING_SCREEN_PRESETS: Record<
+  LoadingScreenPreset,
+  LoadingScreenDesign & { name: string }
+> = {
+  CHRISTMAS: {
+    name: "Christmas",
+    artwork: "CHRISTMAS",
+    imageUrl: null,
+    greeting: "Christ is Born!",
+    animation: "SNOW",
+    background: "NIGHT",
+  },
+  PASCHA: {
+    name: "Pascha",
+    artwork: "PASCHA",
+    imageUrl: null,
+    greeting: "Christ is Risen!",
+    animation: "GLOW",
+    background: "RED",
+  },
+};
+
+export const loadingScreenWriteSchema = z
+  .object({
+    name: z.string().trim().min(1, "Give it a name").max(LOADING_SCREEN_NAME_MAX),
+    artwork: z.enum(LOADING_SCREEN_ARTWORKS),
+    photoKey: z.string().min(1).max(500).nullable(),
+    greeting: z.string().trim().max(LOADING_SCREEN_GREETING_MAX),
+    animation: z.enum(LOADING_SCREEN_ANIMATIONS),
+    background: z.enum(LOADING_SCREEN_BACKGROUNDS),
+    /** Also start using it, in the same save. */
+    use: z.boolean().optional(),
+  })
+  .refine((v) => (v.artwork === "IMAGE") === (v.photoKey !== null), {
+    message: "Upload an image, or choose a different picture",
+    path: ["photoKey"],
+  })
+  .refine((v) => v.artwork !== "NONE" || v.greeting !== "", {
+    message: "Add some text or a picture",
+    path: ["greeting"],
+  });
+export type LoadingScreenWrite = z.infer<typeof loadingScreenWriteSchema>;
+
+/** Which one a church is using. */
+export const loadingScreenSelectionSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("DEFAULT") }),
+  z.object({ kind: z.literal("PRESET"), preset: z.enum(LOADING_SCREEN_PRESET_KEYS) }),
+  z.object({ kind: z.literal("CUSTOM"), id: uuidSchema }),
+]);
+export type LoadingScreenSelection = z.infer<typeof loadingScreenSelectionSchema>;
+
+export interface SavedLoadingScreenDto extends LoadingScreenDesign {
+  id: string;
+  name: string;
+  photoKey: string | null;
+}
+
+export interface LoadingScreensDto {
+  selection: LoadingScreenSelection;
+  screens: SavedLoadingScreenDto[];
+}
+
+// ---------------------------------------------------------------------------
 // Friends email list
 // ---------------------------------------------------------------------------
 
@@ -2848,6 +2983,12 @@ export interface MeDto {
    * checkbox only when there is somebody to send to.
    */
   friendsListCount: number;
+  /**
+   * What the acting parish shows while the app opens, or null for the plain
+   * spinner. The SPA remembers it for the *next* open, since the screen is up
+   * before this response can arrive.
+   */
+  loadingScreen: LoadingScreenDesign | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -3119,6 +3260,12 @@ export const prayerRequestImageUploadSchema = z.object({
   }),
 });
 export type PrayerRequestImageUpload = z.infer<typeof prayerRequestImageUploadSchema>;
+
+/** Presigning a loading screen's picture. No owner: it is the acting church's. */
+export const loadingScreenImageUploadSchema = z.object({
+  contentType: z.enum(PHOTO_UPLOAD_TYPES),
+  renditions: z.object({ thumb: renditionSizeSchema, full: renditionSizeSchema }),
+});
 
 /**
  * Non-image attachments a group post may carry. Deliberately not decoded to a

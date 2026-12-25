@@ -62,6 +62,9 @@ export const qk = {
   /** The Friends email list, keyed like the church address and for the same reason. */
   friendEmails: (orgId: string | null) => [...qk.org(orgId), "friend-emails"] as const,
 
+  /** The church's loading screens and which is in use; keyed likewise. */
+  loadingScreens: (orgId: string | null) => [...qk.org(orgId), "loading-screens"] as const,
+
   directoryRoot: (orgId: string | null) => [...qk.org(orgId), "directory"] as const,
   directory: (orgId: string | null, accountHoldersOnly: boolean) =>
     [...qk.directoryRoot(orgId), "browse", { accountHoldersOnly }] as const,
