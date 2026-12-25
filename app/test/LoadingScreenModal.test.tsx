@@ -55,6 +55,7 @@ describe("LoadingScreenModal", () => {
   it("offers the standard screens with their greetings, and marks the one in use", () => {
     show();
     expect(card("Christmas").getByText("Christ is Born!")).toBeInTheDocument();
+    expect(card("Theophany").getByText("Christ is Baptized!")).toBeInTheDocument();
     expect(card("Pascha").getByText("Christ is Risen!")).toBeInTheDocument();
     expect(card("Lent").getByText("In use")).toBeInTheDocument();
     expect(card("Lent").queryByRole("button", { name: "Use Lent" })).toBeNull();
@@ -130,6 +131,22 @@ describe("LoadingScreenModal", () => {
       },
     });
     expect(await screen.findByRole("button", { name: "Create your own" })).toBeInTheDocument();
+  });
+
+  it("customizes Theophany with its own picture, animation and background", async () => {
+    show();
+    await userEvent.click(screen.getByRole("button", { name: "Customize Theophany" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(apiMock).toHaveBeenCalledWith(LIBRARY, {
+      method: "POST",
+      body: expect.objectContaining({
+        name: "Our Theophany",
+        artwork: "THEOPHANY",
+        greeting: "Christ is Baptized!",
+        animation: "RIPPLE",
+        background: "JORDAN",
+      }),
+    });
   });
 
   it("edits a saved one in place", async () => {

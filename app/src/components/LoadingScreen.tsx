@@ -1,19 +1,34 @@
 import { useEffect, useState } from "react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { createPortal } from "react-dom";
-import type { LoadingScreenBackground, LoadingScreenDesign, LoadingScreenExit } from "@shared";
-import { BethlehemArt, PaschaCrossArt } from "./loadingScreenArt";
+import type {
+  LoadingScreenArtwork,
+  LoadingScreenBackground,
+  LoadingScreenDesign,
+  LoadingScreenExit,
+} from "@shared";
+import { BethlehemArt, PaschaCrossArt, TheophanyArt } from "./loadingScreenArt";
 import { useDismissable } from "./ui";
 
 /** Every one dark enough for the white greeting. */
 const BACKGROUNDS: Record<LoadingScreenBackground, string> = {
   NIGHT: "radial-gradient(circle at 50% 35%, #29467f, #0d1936 75%)",
+  JORDAN: "radial-gradient(circle at 50% 40%, #2a78b0, #0f3f6b 80%)",
   RED: "radial-gradient(circle at 50% 40%, #b42d23, #5e120c 80%)",
   GOLD: "radial-gradient(circle at 50% 40%, #8f6420, #4a300a 80%)",
   GREEN: "radial-gradient(circle at 50% 40%, #2c6b48, #0f3020 80%)",
   PURPLE: "radial-gradient(circle at 50% 40%, #63388a, #2a1340 80%)",
   CHARCOAL: "radial-gradient(circle at 50% 40%, #4a4a4a, #1c1c1c 80%)",
 };
+
+/** The pictures drawn in the app; the other choices are an upload, or none. */
+const DRAWN: Partial<Record<LoadingScreenArtwork, ReactNode>> = {
+  CHRISTMAS: <BethlehemArt />,
+  THEOPHANY: <TheophanyArt />,
+  PASCHA: <PaschaCrossArt />,
+};
+
+const RIPPLES = [0, 1, 2, 3];
 
 /** Scattered by arithmetic rather than at random, so a re-render moves nothing. */
 const FLAKES = Array.from({ length: 36 }, (_, i) => {
@@ -49,8 +64,7 @@ export function LoadingScreen({
   // By URL, so choosing another image gives the new one its own chance.
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const image = artwork === "IMAGE" && imageUrl && imageUrl !== failedUrl ? imageUrl : null;
-  const drawn =
-    artwork === "CHRISTMAS" ? <BethlehemArt /> : artwork === "PASCHA" ? <PaschaCrossArt /> : null;
+  const drawn = DRAWN[artwork];
 
   return (
     <div
@@ -60,6 +74,14 @@ export function LoadingScreen({
       style={{ background: BACKGROUNDS[background] }}
     >
       {animation === "GLOW" && <span aria-hidden="true" className="loading-screen-glow" />}
+      {animation === "RIPPLE" && (
+        <div aria-hidden="true" className="loading-screen-ripples">
+          {RIPPLES.map((i) => (
+            // Resting at even steps when still; evenly spaced in time when not.
+            <span key={i} style={{ scale: 0.35 + i * 0.3, animationDelay: `${-i * 1.5}s` }} />
+          ))}
+        </div>
+      )}
       {animation === "SNOW" && (
         <div aria-hidden="true" className="loading-screen-snow">
           {FLAKES.map((flake) => (
