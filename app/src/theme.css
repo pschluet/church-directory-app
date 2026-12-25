@@ -1045,6 +1045,18 @@
   inset: 0;
   pointer-events: none;
 }
+/* Rings on water seen at a slant, spreading from low on the screen. */
+.loading-screen-ripples span {
+  position: absolute;
+  left: 50%;
+  top: 80%;
+  width: 150cqmin;
+  height: 52cqmin;
+  translate: -50% -50%;
+  border: 0.7cqmin solid rgb(255 255 255 / 0.55);
+  border-radius: 50%;
+  opacity: 0.45;
+}
 .loading-screen-snow span {
   position: absolute;
   border-radius: 50%;
@@ -1072,6 +1084,15 @@
     &:not([data-animation="NONE"]) .loading-art-star {
       transform-origin: 120px 54px;
       animation: loading-twinkle 1.6s ease-in-out infinite alternate;
+    }
+    &:not([data-animation="NONE"]) .loading-art-dove {
+      animation: loading-hover 1.6s ease-in-out infinite alternate;
+    }
+    &:not([data-animation="NONE"]) .loading-art-ray {
+      animation: loading-ray 1.6s ease-in-out infinite alternate;
+    }
+    &[data-animation="RIPPLE"] .loading-screen-ripples span {
+      animation: loading-ripple 6s linear infinite;
     }
     &[data-animation="SNOW"] .loading-screen-snow span {
       /* Each falls the full height from above; its delay spreads them out. */
@@ -1166,6 +1187,32 @@
   to {
     opacity: 1;
     scale: 1.06;
+  }
+}
+@keyframes loading-hover {
+  from {
+    translate: 0 -1px;
+  }
+  to {
+    translate: 0 1.5px;
+  }
+}
+@keyframes loading-ray {
+  from {
+    opacity: 0.6;
+  }
+}
+@keyframes loading-ripple {
+  from {
+    opacity: 0;
+    scale: 0.1;
+  }
+  20% {
+    opacity: 0.7;
+  }
+  to {
+    opacity: 0;
+    scale: 1.6;
   }
 }
 @keyframes loading-snow {

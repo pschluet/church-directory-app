@@ -2,7 +2,13 @@ import { afterAll, beforeEach, describe, expect, inject, it } from "vitest";
 import { closeDatabase, resetTables, testDb } from "./helpers/testDb";
 import { client } from "./helpers/request";
 import { createOrganization, createUser, type CreatedUser } from "./helpers/fixtures";
-import { LOADING_SCREEN_PRESETS } from "../src/types";
+import {
+  LOADING_SCREEN_ANIMATIONS,
+  LOADING_SCREEN_ARTWORKS,
+  LOADING_SCREEN_BACKGROUNDS,
+  LOADING_SCREEN_PRESET_KEYS,
+  LOADING_SCREEN_PRESETS,
+} from "../src/types";
 
 /** Loading screens: the library, choosing one, and what /me hands the app. */
 
@@ -23,6 +29,7 @@ const DESIGN = {
 
 it("greets with the right words", () => {
   expect(LOADING_SCREEN_PRESETS.CHRISTMAS.greeting).toBe("Christ is Born!");
+  expect(LOADING_SCREEN_PRESETS.THEOPHANY.greeting).toBe("Christ is Baptized!");
   expect(LOADING_SCREEN_PRESETS.PASCHA.greeting).toBe("Christ is Risen!");
 });
 
@@ -100,6 +107,22 @@ describe.skipIf(!hasDb)("loading screens", () => {
     expect(await screenOf(member)).toMatchObject({ seconds: 5, exit: "CIRCLE" });
     for (const bad of [{ exit: "EXPLODE" }, {}]) {
       expect((await as(admin).call("PUT", TIMING, bad)).status).toBe(400);
+    }
+  });
+
+  // The database keeps its own copy of these lists, in CHECK constraints.
+  it("accepts every standard screen, picture, animation and background on offer", async () => {
+    for (const preset of LOADING_SCREEN_PRESET_KEYS) {
+      expect((await as(admin).call("PUT", CHOICE, { kind: "PRESET", preset })).status).toBe(200);
+      expect(await screenOf(member)).toMatchObject(LOADING_SCREEN_PRESETS[preset]);
+    }
+    const designs = [
+      ...LOADING_SCREEN_ARTWORKS.filter((a) => a !== "IMAGE").map((artwork) => ({ artwork })),
+      ...LOADING_SCREEN_ANIMATIONS.map((animation) => ({ animation })),
+      ...LOADING_SCREEN_BACKGROUNDS.map((background) => ({ background })),
+    ];
+    for (const design of designs) {
+      expect((await as(admin).call("POST", LIBRARY, { ...DESIGN, ...design })).status).toBe(201);
     }
   });
 

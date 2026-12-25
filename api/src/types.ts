@@ -2501,16 +2501,30 @@ export type OrganizationWrite = z.infer<typeof organizationWriteSchema>;
 // ---------------------------------------------------------------------------
 
 /** The picture: one drawn in the app, one the church uploaded, or none. */
-export const LOADING_SCREEN_ARTWORKS = ["CHRISTMAS", "PASCHA", "IMAGE", "NONE"] as const;
+export const LOADING_SCREEN_ARTWORKS = [
+  "CHRISTMAS",
+  "THEOPHANY",
+  "PASCHA",
+  "IMAGE",
+  "NONE",
+] as const;
 export type LoadingScreenArtwork = (typeof LOADING_SCREEN_ARTWORKS)[number];
 export const LOADING_SCREEN_ARTWORK_LABELS: Record<LoadingScreenArtwork, string> = {
   CHRISTMAS: "Bethlehem star",
+  THEOPHANY: "Christ in the Jordan",
   PASCHA: "Orthodox cross",
   IMAGE: "Your own image",
   NONE: "No picture",
 };
 
-export const LOADING_SCREEN_ANIMATIONS = ["NONE", "FADE", "ZOOM", "GLOW", "SNOW"] as const;
+export const LOADING_SCREEN_ANIMATIONS = [
+  "NONE",
+  "FADE",
+  "ZOOM",
+  "GLOW",
+  "SNOW",
+  "RIPPLE",
+] as const;
 export type LoadingScreenAnimation = (typeof LOADING_SCREEN_ANIMATIONS)[number];
 export const LOADING_SCREEN_ANIMATION_LABELS: Record<LoadingScreenAnimation, string> = {
   NONE: "None",
@@ -2518,11 +2532,13 @@ export const LOADING_SCREEN_ANIMATION_LABELS: Record<LoadingScreenAnimation, str
   ZOOM: "Gentle zoom",
   GLOW: "Glowing light",
   SNOW: "Falling snow",
+  RIPPLE: "Rippling water",
 };
 
 /** A fixed set rather than any colour, so the white greeting is always readable. */
 export const LOADING_SCREEN_BACKGROUNDS = [
   "NIGHT",
+  "JORDAN",
   "RED",
   "GOLD",
   "GREEN",
@@ -2532,6 +2548,7 @@ export const LOADING_SCREEN_BACKGROUNDS = [
 export type LoadingScreenBackground = (typeof LOADING_SCREEN_BACKGROUNDS)[number];
 export const LOADING_SCREEN_BACKGROUND_LABELS: Record<LoadingScreenBackground, string> = {
   NIGHT: "Night blue",
+  JORDAN: "Jordan blue",
   RED: "Liturgical red",
   GOLD: "Deep gold",
   GREEN: "Green",
@@ -2601,7 +2618,7 @@ export const launchLoadingScreenSchema = loadingScreenDesignSchema.extend({
 });
 export type LaunchLoadingScreen = z.infer<typeof launchLoadingScreenSchema>;
 
-export const LOADING_SCREEN_PRESET_KEYS = ["CHRISTMAS", "PASCHA"] as const;
+export const LOADING_SCREEN_PRESET_KEYS = ["CHRISTMAS", "THEOPHANY", "PASCHA"] as const;
 export type LoadingScreenPreset = (typeof LOADING_SCREEN_PRESET_KEYS)[number];
 
 /** The standard screens. Customizing one saves a copy; these never change. */
@@ -2616,6 +2633,14 @@ export const LOADING_SCREEN_PRESETS: Record<
     greeting: "Christ is Born!",
     animation: "SNOW",
     background: "NIGHT",
+  },
+  THEOPHANY: {
+    name: "Theophany",
+    artwork: "THEOPHANY",
+    imageUrl: null,
+    greeting: "Christ is Baptized!",
+    animation: "RIPPLE",
+    background: "JORDAN",
   },
   PASCHA: {
     name: "Pascha",

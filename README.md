@@ -33,8 +33,8 @@ Accounts are invite-only, created by a parish administrator.
   greeting, a few style choices and the path of a picture, with nothing about any member, and
   signing out removes it.
 - **Loading screen:** an administrator chooses what members see while the app opens, from
-  *Church Settings*: the plain spinner, a standard one (Christmas, "Christ is Born!"; Pascha,
-  "Christ is Risen!"), or one of the church's own with its own image, text and animation. The
+  *Church Settings*: the plain spinner, a standard one (Christmas, "Christ is Born!";
+  Theophany, "Christ is Baptized!"; Pascha, "Christ is Risen!"), or one of the church's own with its own image, text and animation. The
   standard ones are defined once, in `LOADING_SCREEN_PRESETS` (`api/src/types.ts`), and
   customizing one saves a copy to the church's library (`loading_screens`, V49). It lies over the
   app while the app loads underneath, for at least the time the church has set (three seconds to
