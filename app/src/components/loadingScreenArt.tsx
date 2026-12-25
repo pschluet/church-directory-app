@@ -102,9 +102,9 @@ export function PaschaCrossArt() {
 }
 
 /**
- * Christ standing in the Jordan, under the opened heavens and the dove. An
- * original drawing from the feast's traditional elements: the rocky banks, the
- * fish, and the axe laid at the root of the tree (Matthew 3:10).
+ * The dove descending over the Jordan from the opened heavens. An original
+ * drawing from the feast's traditional elements: the rocky banks, the fish, and
+ * the axe laid at the root of the tree (Matthew 3:10).
  */
 export function TheophanyArt() {
   const id = useId();
@@ -122,11 +122,6 @@ export function TheophanyArt() {
         <linearGradient id={`${id}ray`} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#ffffff" stopOpacity="0.95" />
           <stop offset="1" stopColor="#d5efff" stopOpacity="0.55" />
-        </linearGradient>
-        <linearGradient id={`${id}skin`} x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stopColor="#c98f58" />
-          <stop offset="0.45" stopColor="#e6b782" />
-          <stop offset="1" stopColor="#c0854f" />
         </linearGradient>
         <clipPath id={`${id}arch`}>
           <path d="M36 234 V90 A84 84 0 0 1 204 90 V234 Z" />
@@ -192,119 +187,45 @@ export function TheophanyArt() {
         <ellipse cx="120" cy="4" rx="48" ry="25" fill="#8cc9ee" />
         <ellipse cx="120" cy="4" rx="38" ry="19" fill="#3f86c2" />
         <ellipse cx="120" cy="4" rx="27" ry="13" fill="#17406f" />
-        {/* Figure. */}
-        <g>
-          <circle cx="120" cy="103" r="15.5" fill="#ffe08a" stroke="#b3402f" strokeWidth="1.2" />
-          <path d="M120 88.5 V97 M105 103 H112 M128 103 H135" stroke="#b3402f" strokeWidth="3.4" />
-          {/* Legs. */}
-          <path
-            d="M110 168 Q110 186 112.5 198 Q112 208 113 217 L109 222 H117.5 L119 200 L120 176 L121 200 L122.5 222 H131 L127 217 Q128 208 127.5 198 Q130 186 130 168 Z"
-            fill={`url(#${id}skin)`}
-          />
-          {/* Arm hanging (viewer's right). */}
-          <path
-            d="M132 122 Q138 126 138.5 138 Q139 148 136 160 L134.5 167 Q132 170 131 166 L132 156 Q133.5 144 131 132 Z"
-            fill="#cf985f"
-            stroke="#b07a48"
-            strokeWidth="0.5"
-          />
-          {/* Torso. */}
-          <path
-            d="M115.5 113 H124.5 L125 118 Q132 119.5 134.5 123 Q133 136 129.5 146 L130 158 H110 L110.5 146 Q107 136 105.5 123 Q108 119.5 115 118 Z"
-            fill={`url(#${id}skin)`}
-          />
-          <path
-            d="M120 123 V148 M111 132 Q116 135 119.5 131.5 M129 132 Q124 135 120.5 131.5"
-            stroke="#a06b3c"
-            strokeWidth="0.9"
-            fill="none"
-            strokeLinecap="round"
-            opacity="0.75"
-          />
-          {/* Arm bent in blessing. */}
-          <path
-            d="M106 121.5 Q101 125 100.5 135 L100 146 Q102 150 106 148.5 L119 141 Q121 139 119 137.5 L106 141 L107.5 130 Z"
-            fill="#dca972"
-            stroke="#b07a48"
-            strokeWidth="0.5"
-          />
-          {/* Loincloth. */}
-          <path
-            d="M109.5 152 Q120 157 130.5 152 L132.5 177 Q126 181 120 180 Q113 181 107.5 177 Z"
-            fill="#fdf8ea"
-          />
-          <path
-            d="M110 155.5 Q119 163 131 156.5 M109.5 160 Q117 167.5 126 163"
-            stroke="#c9c1a5"
-            strokeWidth="0.9"
-            fill="none"
-            strokeLinecap="round"
-          />
-          <path
-            d="M124 159 Q129 162 128.5 178 L125 178.5 Q126 168 122 162 Z"
-            fill="#eee5cc"
-            stroke="#c9c1a5"
-            strokeWidth="0.7"
-          />
-          <path
-            d="M112.5 166 Q113 172 112 178 M118 167.5 Q119 174 118.5 179"
-            stroke="#c9c1a5"
-            strokeWidth="0.8"
-            fill="none"
-            strokeLinecap="round"
-          />
-          {/* Head. */}
-          <path
-            d="M120 91 Q129.5 91 129 103 Q129 112 131 117 Q126 119 124 114 H116 Q114 119 109 117 Q111 112 111 103 Q110.5 91 120 91 Z"
-            fill="#54301a"
-          />
-          <path
-            d="M120 95 Q125.5 95 125.5 102.5 Q125 111 120 114.5 Q115 111 114.5 102.5 Q114.5 95 120 95 Z"
-            fill="#e6b782"
-          />
-          <path
-            d="M114.7 104 Q115 113 120 117.5 Q125 113 125.3 104 Q124 108 122 107.7 Q120 106.8 118 107.7 Q116 108 114.7 104 Z"
-            fill="#54301a"
-          />
-          <path
-            d="M115.9 100.4 Q117.3 99.3 118.8 100.2 M121.2 100.2 Q122.7 99.3 124.1 100.4"
-            stroke="#7a4b28"
-            strokeWidth="0.6"
-            fill="none"
-            strokeLinecap="round"
-          />
-          <circle cx="117.5" cy="102" r="0.75" fill="#3f2413" />
-          <circle cx="122.5" cy="102" r="0.75" fill="#3f2413" />
-          <path d="M120 101.5 V105.3" stroke="#b98350" strokeWidth="0.7" strokeLinecap="round" />
-          <path d="M118.8 109.7 H121.2" stroke="#b5654a" strokeWidth="0.7" strokeLinecap="round" />
-        </g>
-        {/* Water over the feet. */}
+        {/* Pool, with rings where the ray meets the water. */}
         <path
           d="M36 214 Q60 206 84 206 Q96 200 108 206 T132 206 T156 206 Q180 206 204 214 V240 H36 Z"
           fill="#3f8cc4"
           opacity="0.6"
         />
-        <g fill="none" stroke="#d9f0fd" strokeWidth="1.5" strokeLinecap="round" opacity="0.85">
-          <path d="M96 206 Q108 201 120 206 T144 206 M88 217 Q104 211 120 217 T152 217 M70 227 Q88 221 104 227 T138 227 T170 227" />
+        <g fill="none" stroke="#d9f0fd" strokeLinecap="round">
+          <ellipse cx="120" cy="182" rx="9" ry="3" strokeWidth="1.6" />
+          <ellipse cx="120" cy="182" rx="19" ry="6.5" strokeWidth="1.3" opacity="0.75" />
+          <ellipse cx="120" cy="182" rx="30" ry="10.5" strokeWidth="1.1" opacity="0.45" />
+          <path
+            d="M70 226 Q88 220 104 226 T138 226 T170 226 M94 213 Q107 208 120 213 T146 213"
+            strokeWidth="1.5"
+            opacity="0.85"
+          />
         </g>
         <g fill="#e4f4fc">
-          <path d="M80 214 q6 -5 12 0 l4 -3 v6 l-4 -3 q-6 5 -12 0 z" />
-          <path d="M160 222 q-6 -5 -12 0 l-4 -3 v6 l4 -3 q6 5 12 0 z" />
-          <path d="M96 190 q-4 -3.5 -8 0 l-3 -2 v4 l3 -2 q4 3.5 8 0 z" />
+          <path d="M72 217 q6 -5 12 0 l4 -3 v6 l-4 -3 q-6 5 -12 0 z" />
+          <path d="M166 219 q-6 -5 -12 0 l-4 -3 v6 l4 -3 q6 5 12 0 z" />
+          <path d="M106 201 q-4 -3.5 -8 0 l-3 -2 v4 l3 -2 q4 3.5 8 0 z" />
+          <path d="M136 200 q4 -3.5 8 0 l3 -2 v4 l-3 -2 q-4 3.5 -8 0 z" />
         </g>
         {/* Ray and dove. */}
-        <path className="loading-art-ray" d="M117 22 H123 L125 88 H115 Z" fill={`url(#${id}ray)`} />
-        <circle cx="120" cy="50" r="17" fill="#8cc9ee" />
-        <circle cx="120" cy="50" r="12.5" fill="#3f86c2" />
         <path
-          d="M120 33 V67 M103 50 H137 M108 38 L132 62 M132 38 L108 62"
+          className="loading-art-ray"
+          d="M116.5 22 H123.5 L128 182 Q120 185 112 182 Z"
+          fill={`url(#${id}ray)`}
+        />
+        <circle cx="120" cy="66" r="25" fill="#8cc9ee" />
+        <circle cx="120" cy="66" r="18.5" fill="#3f86c2" />
+        <path
+          d="M120 41 V91 M95 66 H145 M102.3 48.3 L137.7 83.7 M137.7 48.3 L102.3 83.7"
           stroke="#ffffff"
-          strokeWidth="0.9"
+          strokeWidth="1.2"
           opacity="0.7"
         />
         <path
           className="loading-art-dove"
-          d="M120 43 Q123 43 123.5 46.5 Q134 40 148 45 Q140 47 137 51 Q131 54 124.5 54 L124 58 L127 64 H113 L116 58 L115.5 54 Q109 54 103 51 Q100 47 92 45 Q106 40 116.5 46.5 Q117 43 120 43 Z"
+          d="M120 55.8 Q124.4 55.8 125.1 60.9 Q140.4 51.4 160.8 58.7 Q149.1 61.6 144.7 67.5 Q136 71.9 126.6 71.9 L125.8 77.7 L130.2 86.4 H109.8 L114.2 77.7 L113.4 71.9 Q104 71.9 95.3 67.5 Q90.9 61.6 79.2 58.7 Q99.6 51.4 114.9 60.9 Q115.6 55.8 120 55.8 Z"
           fill="#ffffff"
         />
       </g>

@@ -2511,7 +2511,7 @@ export const LOADING_SCREEN_ARTWORKS = [
 export type LoadingScreenArtwork = (typeof LOADING_SCREEN_ARTWORKS)[number];
 export const LOADING_SCREEN_ARTWORK_LABELS: Record<LoadingScreenArtwork, string> = {
   CHRISTMAS: "Bethlehem star",
-  THEOPHANY: "Christ in the Jordan",
+  THEOPHANY: "Dove over the Jordan",
   PASCHA: "Orthodox cross",
   IMAGE: "Your own image",
   NONE: "No picture",
