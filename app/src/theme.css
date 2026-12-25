@@ -1084,6 +1084,52 @@
   }
 }
 
+/*
+ * How it gives way to the app: `data-leaving` names the church's choice, and
+ * the component sets the duration. Under reduced motion they are all a fade.
+ */
+.loading-overlay[data-leaving] {
+  pointer-events: none;
+  animation: loading-exit-fade 0ms ease-in-out both;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .loading-overlay[data-leaving="ZOOM"] {
+    animation-name: loading-exit-zoom;
+    animation-timing-function: ease-in;
+  }
+  .loading-overlay[data-leaving="SLIDE"] {
+    animation-name: loading-exit-slide;
+  }
+  .loading-overlay[data-leaving="CIRCLE"] {
+    animation-name: loading-exit-circle;
+  }
+}
+
+@keyframes loading-exit-fade {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes loading-exit-zoom {
+  to {
+    opacity: 0;
+    scale: 1.8;
+  }
+}
+@keyframes loading-exit-slide {
+  to {
+    translate: 0 -100%;
+  }
+}
+/* 71% of the reference length reaches the corners of any shape of screen. */
+@keyframes loading-exit-circle {
+  from {
+    clip-path: circle(71%);
+  }
+  to {
+    clip-path: circle(0%);
+  }
+}
 @keyframes loading-fade {
   from {
     opacity: 0;

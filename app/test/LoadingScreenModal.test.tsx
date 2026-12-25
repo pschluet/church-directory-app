@@ -34,6 +34,8 @@ const LENT: SavedLoadingScreenDto = {
 };
 const DATA: LoadingScreensDto = {
   selection: { kind: "CUSTOM", id: LENT.id },
+  seconds: 3,
+  exit: "FADE",
   screens: [LENT],
 };
 const LIBRARY = "/organizations/current/loading-screens";
@@ -66,6 +68,44 @@ describe("LoadingScreenModal", () => {
       body: { kind: "PRESET", preset: "CHRISTMAS" },
     });
     await waitFor(() => expect(reload).toHaveBeenCalled());
+  });
+
+  it("sets how long it stays up", async () => {
+    show();
+    const duration = screen.getByRole("combobox", { name: "Show it for" });
+    expect(duration).toHaveTextContent("3 seconds");
+    await chooseOption(duration, "0");
+    expect(apiMock).toHaveBeenCalledWith("/organizations/current/loading-screen-timing", {
+      method: "PUT",
+      body: { seconds: 0 },
+    });
+  });
+
+  it("sets how it ends, and plays the whole thing", async () => {
+    show({ ...DATA, seconds: 1, exit: "NONE" });
+    await chooseOption(screen.getByRole("combobox", { name: "Ending animation" }), "CIRCLE");
+    expect(apiMock).toHaveBeenCalledWith("/organizations/current/loading-screen-timing", {
+      method: "PUT",
+      body: { exit: "CIRCLE" },
+    });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Preview" })).toBeEnabled());
+
+    await userEvent.click(screen.getByRole("button", { name: "Preview" }));
+    const overlay = () => screen.queryByRole("button", { name: "Skip the loading screen" });
+    expect(overlay()).toBeInTheDocument();
+    // Escape ends the preview, not the dialog behind it.
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(overlay()).toBeNull());
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("has no time to set for the default, which never waits", () => {
+    show({ ...DATA, selection: { kind: "DEFAULT" } });
+    const duration = screen.getByRole("combobox", { name: "Show it for" });
+    expect(duration).toBeDisabled();
+    expect(duration).toHaveTextContent("As fast as possible");
+    expect(screen.getByRole("combobox", { name: "Ending animation" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Preview" })).toBeDisabled();
   });
 
   it("customizes a standard one as a new screen", async () => {
