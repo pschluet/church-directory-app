@@ -33,6 +33,9 @@ import { Button, Modal, Spinner } from "./ui";
  * card-shaped rectangle that contains the first crop (`cropAtAspect`), so
  * confirming straight through still shows the subject already chosen.
  *
+ * A loading screen's picture is one free-form step, opening on the whole image:
+ * it is usually already the picture somebody wants, such as an icon.
+ *
  * The file is decoded once into a bounded working copy -- oriented, and capped
  * at MAX_WORKING_PIXELS -- and that copy is what every step's preview and the
  * final render use. Two reasons it is not the raw file: handing that to an
@@ -48,7 +51,7 @@ export function PhotoCropper({
   onCropped,
 }: {
   file: File;
-  owner: "person" | "family";
+  owner: "person" | "family" | "loadingScreen";
   onCancel: () => void;
   onCropped: (renditions: Renditions) => Promise<void> | void;
 }) {
@@ -102,12 +105,13 @@ export function PhotoCropper({
   const onImageLoad = useCallback(
     (event: React.SyntheticEvent<HTMLImageElement>) => {
       const { width, height } = event.currentTarget;
+      const size = owner === "loadingScreen" ? 100 : 90;
       const initial = aspect
         ? centerCrop(makeAspectCrop({ unit: "%", width: 90 }, aspect, width, height), width, height)
-        : centerCrop({ unit: "%" as const, width: 90, height: 90, x: 0, y: 0 }, width, height);
+        : centerCrop({ unit: "%" as const, width: size, height: size, x: 0, y: 0 }, width, height);
       setCrop(initial);
     },
-    [aspect]
+    [aspect, owner]
   );
 
   /**

@@ -77,11 +77,18 @@ export type PhotoOwner =
    * up. Covers both an IMAGE attachment's renditions and a FILE attachment's
    * single object -- see `GROUP_ATTACHMENT_FILE_OBJECT` for the latter.
    */
-  | { groupPostAuthorPersonId: string };
+  | { groupPostAuthorPersonId: string }
+  /** A loading screen's picture: the church's own, whichever admin uploads it. */
+  | { loadingScreen: true };
 
 /** The path prefix a prayer request attachment's key must start with. */
 export function prayerRequestImagePrefix(organizationId: string, authorPersonId: string): string {
   return `photos/${organizationId}/prayer-request/${authorPersonId}/`;
+}
+
+/** The path prefix a loading screen picture's key must start with. */
+export function loadingScreenImagePrefix(organizationId: string): string {
+  return `photos/${organizationId}/loading-screen/`;
 }
 
 /** The path prefix a group post attachment's key must start with. */
@@ -111,6 +118,9 @@ export function buildPhotoKey(organizationId: string, owner: PhotoOwner): string
   }
   if ("groupPostAuthorPersonId" in owner) {
     return `${groupAttachmentPrefix(organizationId, owner.groupPostAuthorPersonId)}${ulid()}/`;
+  }
+  if ("loadingScreen" in owner) {
+    return `${loadingScreenImagePrefix(organizationId)}${ulid()}/`;
   }
   return `${prayerRequestImagePrefix(organizationId, owner.prayerRequestAuthorPersonId)}${ulid()}/`;
 }

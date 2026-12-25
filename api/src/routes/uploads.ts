@@ -1,11 +1,12 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { requireOrganizationId, type AppEnv } from "../auth";
+import { requireOrganizationId, requireRole, type AppEnv } from "../auth";
 import { one } from "../db";
 import { assertCanEditFamily, assertCanEditPerson } from "../services/access";
 import { buildPhotoKey, presignGroupAttachmentFile, presignUploads } from "../photos";
 import {
   groupAttachmentUploadSchema,
+  loadingScreenImageUploadSchema,
   photoUploadSchema,
   prayerRequestImageUploadSchema,
   type GroupAttachmentUploadDto,
@@ -105,6 +106,25 @@ routes.post("/prayer-request-image", async (c) => {
     thumb: payload.renditions.thumb.contentLength,
     full: payload.renditions.full.contentLength,
     email: payload.renditions.email?.contentLength,
+  });
+
+  const body: PhotoUploadDto = { photoKey, uploadUrls };
+  return c.json(body);
+});
+
+/**
+ * A picture for one of the church's loading screens. Uploaded before the screen
+ * is saved, like the image above; saving re-checks that the key is this
+ * church's.
+ */
+routes.post("/loading-screen-image", requireRole("ADMIN"), async (c) => {
+  const organizationId = requireOrganizationId(c);
+  const payload = loadingScreenImageUploadSchema.parse(await c.req.json());
+
+  const photoKey = buildPhotoKey(organizationId, { loadingScreen: true });
+  const uploadUrls = await presignUploads(photoKey, payload.contentType, {
+    thumb: payload.renditions.thumb.contentLength,
+    full: payload.renditions.full.contentLength,
   });
 
   const body: PhotoUploadDto = { photoKey, uploadUrls };

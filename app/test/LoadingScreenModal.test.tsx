@@ -1,0 +1,153 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { LoadingScreensDto, SavedLoadingScreenDto } from "@shared";
+import { LoadingScreenModal } from "../src/components/LoadingScreenModal";
+import { chooseOption, renderWithProviders } from "./utils";
+
+/** Choosing, making and changing the church's loading screen. */
+
+const apiMock = vi.fn();
+vi.mock("../src/lib/api", async () => {
+  const actual = await vi.importActual<typeof import("../src/lib/api")>("../src/lib/api");
+  return { ...actual, api: (...args: unknown[]) => apiMock(...args) };
+});
+const reload = vi.fn(() => Promise.resolve());
+vi.mock("../src/context/MeContext", () => ({
+  useMe: () => ({ organizationId: "org-1", reload }),
+}));
+
+// It decodes with createImageBitmap, which jsdom does not have.
+vi.mock("../src/components/PhotoCropper", () => ({
+  PhotoCropper: () => <div role="dialog" aria-label="cropper" />,
+}));
+
+const LENT: SavedLoadingScreenDto = {
+  id: "7d1f1c1e-0000-4000-8000-000000000001",
+  name: "Lent",
+  photoKey: null,
+  artwork: "NONE",
+  imageUrl: null,
+  greeting: "Forgive me, a sinner",
+  animation: "FADE",
+  background: "PURPLE",
+};
+const DATA: LoadingScreensDto = {
+  selection: { kind: "CUSTOM", id: LENT.id },
+  screens: [LENT],
+};
+const LIBRARY = "/organizations/current/loading-screens";
+
+const onClose = vi.fn();
+const show = (data = DATA) =>
+  renderWithProviders(<LoadingScreenModal data={data} onClose={onClose} />);
+const card = (name: string) => within(screen.getByRole("listitem", { name }));
+
+beforeEach(() => {
+  apiMock.mockReset().mockResolvedValue({});
+  reload.mockClear();
+  onClose.mockClear();
+});
+
+describe("LoadingScreenModal", () => {
+  it("offers the standard screens with their greetings, and marks the one in use", () => {
+    show();
+    expect(card("Christmas").getByText("Christ is Born!")).toBeInTheDocument();
+    expect(card("Pascha").getByText("Christ is Risen!")).toBeInTheDocument();
+    expect(card("Lent").getByText("In use")).toBeInTheDocument();
+    expect(card("Lent").queryByRole("button", { name: "Use Lent" })).toBeNull();
+  });
+
+  it("uses a standard one", async () => {
+    show();
+    await userEvent.click(screen.getByRole("button", { name: "Use Christmas" }));
+    expect(apiMock).toHaveBeenCalledWith("/organizations/current/loading-screen", {
+      method: "PUT",
+      body: { kind: "PRESET", preset: "CHRISTMAS" },
+    });
+    await waitFor(() => expect(reload).toHaveBeenCalled());
+  });
+
+  it("customizes a standard one as a new screen", async () => {
+    show();
+    await userEvent.click(screen.getByRole("button", { name: "Customize Pascha" }));
+    const text = screen.getByLabelText("Text");
+    expect(text).toHaveValue("Christ is Risen!");
+    await userEvent.clear(text);
+    await userEvent.type(text, "Truly He is Risen!");
+    await chooseOption(screen.getByRole("combobox", { name: "Animation" }), "ZOOM");
+    await userEvent.click(screen.getByRole("button", { name: "Save and use" }));
+    expect(apiMock).toHaveBeenCalledWith(LIBRARY, {
+      method: "POST",
+      body: {
+        name: "Our Pascha",
+        artwork: "PASCHA",
+        photoKey: null,
+        greeting: "Truly He is Risen!",
+        animation: "ZOOM",
+        background: "RED",
+        use: true,
+      },
+    });
+    expect(await screen.findByRole("button", { name: "Create your own" })).toBeInTheDocument();
+  });
+
+  it("edits a saved one in place", async () => {
+    show();
+    await userEvent.click(screen.getByRole("button", { name: "Edit Lent" }));
+    // Already in use, so there is nothing for "Save and use" to add.
+    expect(screen.queryByRole("button", { name: "Save and use" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(apiMock).toHaveBeenCalledWith(
+      `${LIBRARY}/${LENT.id}`,
+      expect.objectContaining({ method: "PATCH" })
+    );
+  });
+
+  it("will not save one with no image, or nothing to show", async () => {
+    show();
+    await userEvent.click(screen.getByRole("button", { name: "Create your own" }));
+    await userEvent.type(screen.getByLabelText(/^Name/), "Mine");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/upload an image/i);
+    await chooseOption(screen.getByRole("combobox", { name: "Picture" }), "NONE");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/add some text or a picture/i);
+    expect(apiMock).not.toHaveBeenCalled();
+  });
+
+  it("says what deleting the one in use does", async () => {
+    show();
+    await userEvent.click(screen.getByRole("button", { name: "Delete Lent" }));
+    const dialog = within(screen.getByRole("dialog", { name: /delete/i }));
+    expect(dialog.getByText(/go back to the default/i)).toBeInTheDocument();
+    await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+    expect(apiMock).toHaveBeenCalledWith(`${LIBRARY}/${LENT.id}`, { method: "DELETE" });
+  });
+
+  it("keeps the draft when Escape closes something on top of it, and asks before losing it", async () => {
+    const { container } = show();
+    await userEvent.click(screen.getByRole("button", { name: "Edit Lent" }));
+    await userEvent.type(screen.getByLabelText("Text"), "!");
+
+    await userEvent.click(screen.getByRole("button", { name: "Full-screen preview" }));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("button", { name: "Close preview" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: /discard/i })).toBeNull();
+    expect(screen.getByLabelText("Text")).toHaveValue("Forgive me, a sinner!");
+
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: /discard/i })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    await chooseOption(screen.getByRole("combobox", { name: "Picture" }), "IMAGE");
+    const input = (container.ownerDocument as Document).querySelector<HTMLInputElement>(
+      'input[type="file"]'
+    )!;
+    await userEvent.upload(input, new File(["x"], "icon.png", { type: "image/png" }));
+    await screen.findByRole("dialog", { name: "cropper" });
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: /discard/i })).toBeNull();
+    expect(screen.getByLabelText("Text")).toHaveValue("Forgive me, a sinner!");
+  });
+});

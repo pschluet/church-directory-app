@@ -975,3 +975,155 @@
     animation: none;
   }
 }
+
+/*
+ * The church's loading screen (components/LoadingScreen.tsx).
+ *
+ * Sized in `cqmin`, a share of its own box rather than of the window, so a
+ * thumbnail is the real screen in miniature. `data-still` holds the finished
+ * frame for the gallery, and reduced motion does the same everywhere.
+ */
+.loading-screen {
+  container-type: size;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  color: #ffffff;
+}
+.loading-screen-content {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5cqmin;
+  padding: 6cqmin;
+}
+.loading-screen-drawn {
+  width: 62cqmin;
+  height: 62cqmin;
+  flex-shrink: 0;
+}
+/* Shown whole, never cropped: this is often an icon. */
+.loading-screen-image {
+  max-width: 88cqw;
+  max-height: 62cqh;
+  border-radius: 2cqmin;
+  object-fit: contain;
+}
+.loading-screen-greeting {
+  max-width: 100%;
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  font-size: clamp(0.8rem, 8.5cqmin, 4rem);
+  font-weight: 700;
+  line-height: 1.2;
+  text-shadow: 0 0.05em 0.4em rgb(0 0 0 / 0.45);
+}
+.loading-screen-spinner {
+  width: 10cqmin;
+  height: 10cqmin;
+  border: 1cqmin solid rgb(255 255 255 / 0.3);
+  border-top-color: #ffffff;
+  border-radius: 50%;
+}
+.loading-screen-glow {
+  position: absolute;
+  left: 50%;
+  top: 42%;
+  width: 130cqmin;
+  height: 130cqmin;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(255 226 150 / 0.5), rgb(255 226 150 / 0) 65%);
+}
+.loading-screen-snow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.loading-screen-snow span {
+  position: absolute;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.85);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .loading-screen:not([data-still]) {
+    &:not([data-animation="NONE"]) .loading-screen-picture {
+      animation: loading-fade 700ms ease-out both;
+    }
+    &:not([data-animation="NONE"]) .loading-screen-greeting {
+      animation: loading-fade 700ms ease-out 250ms both;
+    }
+    &[data-animation="ZOOM"] .loading-screen-content {
+      animation: loading-zoom 5s ease-out both;
+    }
+    &[data-animation="GLOW"] .loading-screen-glow {
+      animation: loading-glow 2.4s ease-in-out infinite alternate;
+    }
+    &[data-animation="GLOW"] .loading-art-rays {
+      transform-origin: 120px 120px;
+      animation: loading-rays 60s linear infinite;
+    }
+    &:not([data-animation="NONE"]) .loading-art-star {
+      transform-origin: 120px 54px;
+      animation: loading-twinkle 1.6s ease-in-out infinite alternate;
+    }
+    &[data-animation="SNOW"] .loading-screen-snow span {
+      /* Each falls the full height from above; its delay spreads them out. */
+      top: -3cqmin !important;
+      animation: loading-snow 8s linear infinite;
+    }
+    & .loading-screen-spinner {
+      animation: loading-rays 1s linear infinite;
+    }
+  }
+}
+
+@keyframes loading-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes loading-zoom {
+  from {
+    scale: 0.88;
+  }
+  to {
+    scale: 1.04;
+  }
+}
+@keyframes loading-glow {
+  from {
+    opacity: 0.35;
+    scale: 0.85;
+  }
+  to {
+    opacity: 1;
+    scale: 1.1;
+  }
+}
+@keyframes loading-rays {
+  to {
+    rotate: 360deg;
+  }
+}
+@keyframes loading-twinkle {
+  from {
+    opacity: 0.8;
+    scale: 0.94;
+  }
+  to {
+    opacity: 1;
+    scale: 1.06;
+  }
+}
+@keyframes loading-snow {
+  to {
+    transform: translate(4cqw, 108cqh);
+  }
+}

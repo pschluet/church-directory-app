@@ -15,6 +15,7 @@ import { loadPerson } from "../services/persons";
 import { signOutEverywhere } from "../services/sessions";
 import { setAccountOrganization } from "../services/membership";
 import { PHOTO_COOKIE_TTL_SECONDS, signPhotoCookies } from "../photo-cookies";
+import { activeLoadingScreen } from "../services/loading-screens";
 import { pushPublicKey } from "../services/push";
 import { mapsBrowserConfig } from "../services/geocoding";
 import {
@@ -46,7 +47,7 @@ function asHomeParishCaller(caller: Caller): Caller {
 }
 
 async function loadMe(db: AppEnv["Variables"]["db"], caller: Caller): Promise<MeDto> {
-  const [org, person, guidelines, pendingEmailChange] = await Promise.all([
+  const [org, person, guidelines, pendingEmailChange, loadingScreen] = await Promise.all([
     caller.organizationId
       ? one<{ id: string; name: string; map_view_enabled: boolean; friends_list_count: number }>(
           db,
@@ -67,6 +68,7 @@ async function loadMe(db: AppEnv["Variables"]["db"], caller: Caller): Promise<Me
       [caller.appUserId]
     ),
     pendingEmailChangeFor(db, caller.appUserId),
+    caller.organizationId ? activeLoadingScreen(db, caller.organizationId) : null,
   ]);
 
   // Only super admins may act outside their own organization, so nobody else
@@ -132,6 +134,7 @@ async function loadMe(db: AppEnv["Variables"]["db"], caller: Caller): Promise<Me
     groupGuidelinesAgreedAt: guidelines?.agreed_at.toISOString() ?? null,
     pendingEmailChange,
     friendsListCount: org?.friends_list_count ?? 0,
+    loadingScreen,
   };
 }
 

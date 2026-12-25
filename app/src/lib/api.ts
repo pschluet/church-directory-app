@@ -160,6 +160,23 @@ export async function uploadPrayerRequestImage(renditions: Renditions): Promise<
   return photoKey;
 }
 
+/** Uploads a loading screen's picture, ahead of saving the screen that shows it. */
+export async function uploadLoadingScreenImage(renditions: Renditions): Promise<string> {
+  const { photoKey, uploadUrls } = await api<PhotoUploadDto>("/uploads/loading-screen-image", {
+    method: "POST",
+    body: {
+      contentType: renditions.contentType,
+      renditions: {
+        thumb: { contentLength: renditions.blobs.thumb.size },
+        full: { contentLength: renditions.blobs.full.size },
+      },
+    },
+  });
+
+  await putRenditions(uploadUrls, renditions);
+  return photoKey;
+}
+
 /** The JPEG copy's length, for the presign request, when there is one. */
 function emailRendition(renditions: Renditions): { email?: { contentLength: number } } {
   const email = renditions.blobs.email;

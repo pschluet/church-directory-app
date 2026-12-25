@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { hasRole, type MeDto } from "@shared";
 import { api, ApiError, getActiveOrganizationId, setActiveOrganizationId } from "../lib/api";
+import { rememberLoadingScreen } from "../lib/loadingScreen";
 import { qk } from "../lib/queryKeys";
 
 /**
@@ -88,6 +89,11 @@ export function MeProvider({ children }: { children: ReactNode }) {
   });
 
   const me = query.data ?? null;
+
+  // For the next time the app opens; see lib/loadingScreen.ts.
+  useEffect(() => {
+    if (me) rememberLoadingScreen(me.loadingScreen ?? null);
+  }, [me]);
 
   // Through the client rather than `query.refetch`, which is rebuilt on every
   // render and would make this -- and the context value around it -- unstable.

@@ -1,7 +1,7 @@
 import { Suspense, lazy, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { MAX_PHOTO_BYTES, PHOTO_CONTENT_TYPES } from "@shared";
-import { uploadPhoto } from "../lib/api";
+import { uploadLoadingScreenImage, uploadPhoto } from "../lib/api";
 import type { Renditions } from "../lib/images";
 import { Spinner } from "./ui";
 
@@ -41,12 +41,14 @@ export function usePhotoPicker({
   owner,
   onUploaded,
 }: {
-  owner: { personId: string } | { familyId: string };
+  owner: { personId: string } | { familyId: string } | { loadingScreen: true };
   onUploaded: (photo: UploadedPhoto) => Promise<void> | void;
 }): {
   open: () => void;
   elements: ReactNode;
   busy: boolean;
+  /** The cropper is open, on top of whatever dialog this was used from. */
+  cropping: boolean;
   error: string | null;
 } {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -54,7 +56,8 @@ export function usePhotoPicker({
   const [error, setError] = useState<string | null>(null);
   const [cropping, setCropping] = useState<File | null>(null);
 
-  const cropperOwner = "familyId" in owner ? "family" : "person";
+  const cropperOwner =
+    "familyId" in owner ? "family" : "loadingScreen" in owner ? "loadingScreen" : "person";
 
   function handleFile(file: File): void {
     setError(null);
@@ -78,7 +81,9 @@ export function usePhotoPicker({
   async function upload(renditions: Renditions): Promise<void> {
     setBusy(true);
     try {
-      const photoKey = await uploadPhoto(owner, renditions);
+      const photoKey = await ("loadingScreen" in owner
+        ? uploadLoadingScreenImage(renditions)
+        : uploadPhoto(owner, renditions));
       await onUploaded({
         photoKey,
         width: renditions.size.width,
@@ -133,5 +138,11 @@ export function usePhotoPicker({
     </>
   );
 
-  return { open: () => inputRef.current?.click(), elements, busy, error };
+  return {
+    open: () => inputRef.current?.click(),
+    elements,
+    busy,
+    cropping: cropping !== null,
+    error,
+  };
 }

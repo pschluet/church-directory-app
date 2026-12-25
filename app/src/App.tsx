@@ -1,8 +1,10 @@
+import { useEffect, useState } from "react";
 import { createBrowserRouter, Navigate, ScrollRestoration, useLocation } from "react-router";
 import { useAuth } from "./context/AuthContext";
 import { MeProvider, useMe } from "./context/MeContext";
 import { HOME_PATH } from "./lib/tabs";
 import { AppShell } from "./components/AppShell";
+import { LaunchScreen } from "./components/LaunchScreen";
 import { NavStackProvider } from "./components/NavStack";
 import { GroupGuidelinesGate } from "./components/GroupGuidelinesGate";
 import { ErrorNotice, Spinner } from "./components/ui";
@@ -203,19 +205,34 @@ export const router = createBrowserRouter([
  */
 function RootGate() {
   const { status } = useAuth();
-
-  if (status === "loading") return <Spinner label="Signing you in" />;
-  if (status !== "signedIn") return <Login />;
+  const [me, setMe] = useState<"loading" | "ready" | "error">("loading");
+  const signedOut = status !== "loading" && status !== "signedIn";
 
   return (
-    <MeProvider>
-      <SignedIn />
-    </MeProvider>
+    <>
+      {/* First, and in one place, so it stays up as the gate below moves on. */}
+      <LaunchScreen ready={me === "ready"} cancelled={signedOut || me === "error"} />
+      {status === "loading" ? (
+        <Spinner label="Signing you in" />
+      ) : signedOut ? (
+        <Login />
+      ) : (
+        <MeProvider>
+          <SignedIn onSettled={setMe} />
+        </MeProvider>
+      )}
+    </>
   );
 }
 
-function SignedIn() {
+function SignedIn({ onSettled }: { onSettled: (outcome: "ready" | "error") => void }) {
   const { me, loading, error, reload } = useMe();
+
+  // Tells the loading screen above that there is something to uncover.
+  const outcome = error ? "error" : me ? "ready" : null;
+  useEffect(() => {
+    if (outcome) onSettled(outcome);
+  }, [outcome, onSettled]);
 
   // The token is valid but the directory has no account for it -- deleted, or
   // created directly in Cognito rather than through the invite flow.

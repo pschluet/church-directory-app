@@ -6,6 +6,8 @@ import {
   type FriendEmailDto,
   type FriendEmailEntry,
   type FriendEmailsAddResultDto,
+  LOADING_SCREEN_PRESETS,
+  type LoadingScreensDto,
   type OrganizationAddressDto,
   type OrganizationDto,
 } from "@shared";
@@ -13,6 +15,8 @@ import { api } from "../lib/api";
 import { qk } from "../lib/queryKeys";
 import { useMe } from "../context/MeContext";
 import { AddressAutocomplete } from "../components/AddressAutocomplete";
+import { LoadingScreen } from "../components/LoadingScreen";
+import { LoadingScreenModal } from "../components/LoadingScreenModal";
 import { EnvelopeIcon } from "../components/FriendsListBadge";
 import { PlusIcon } from "../components/navIcons";
 import { ICON } from "../components/PhoneHeading";
@@ -46,7 +50,7 @@ import {
  *
  * Both also keep the church's Friends email list -- addresses outside the app
  * that a group message or prayer request may be emailed to -- in a section of
- * its own that saves as it goes.
+ * its own that saves as it goes, and choose its loading screen the same way.
  *
  * The route is guarded in App.tsx; the API refuses anyone else regardless.
  */
@@ -390,6 +394,7 @@ function AdminChurchForm() {
         </p>
       </Section>
 
+      <LoadingScreenSection />
       <FriendsEmailListSection />
     </>
   );
@@ -516,9 +521,63 @@ function EditChurchForm({ organization }: { organization: OrganizationDto }) {
         />
       </form>
 
-      {/* Outside the form: it saves each change itself, not with the button above. */}
+      {/* Outside the form: these save each change themselves, not with the button above. */}
+      <LoadingScreenSection />
       <FriendsEmailListSection />
     </>
+  );
+}
+
+/** What members see while the app opens, and the button to change it. */
+function LoadingScreenSection() {
+  const { organizationId } = useMe();
+  const [open, setOpen] = useState(false);
+  const query = useQuery({
+    queryKey: qk.loadingScreens(organizationId),
+    queryFn: ({ signal }) =>
+      api<LoadingScreensDto>("/organizations/current/loading-screens", { signal }),
+  });
+
+  const { data } = query;
+  const selection = data?.selection;
+  const current =
+    selection?.kind === "PRESET"
+      ? LOADING_SCREEN_PRESETS[selection.preset]
+      : selection?.kind === "CUSTOM"
+        ? data?.screens.find((screen) => screen.id === selection.id)
+        : undefined;
+
+  return (
+    <Section title="Loading screen">
+      <p className="mt-1 text-sm text-ink-muted">
+        What everyone sees for a moment while the app opens. Choose one for Christmas or Pascha, or
+        make your own.
+      </p>
+      {query.error ? (
+        <div className="mt-3">
+          <ErrorNotice message={query.error.message} onRetry={() => void query.refetch()} />
+        </div>
+      ) : (
+        <div className="mt-3 flex flex-wrap items-center gap-4">
+          {current && (
+            <div className="aspect-[4/3] w-32 overflow-hidden rounded-md">
+              <LoadingScreen design={current} still />
+            </div>
+          )}
+          <div>
+            {data && (
+              <p className="mb-2 text-sm text-ink-muted">
+                In use: <strong className="text-ink">{current?.name ?? "Default"}</strong>
+              </p>
+            )}
+            <Button variant="secondary" disabled={!data} onClick={() => setOpen(true)}>
+              Choose loading screen
+            </Button>
+          </div>
+        </div>
+      )}
+      {open && data && <LoadingScreenModal data={data} onClose={() => setOpen(false)} />}
+    </Section>
   );
 }
 

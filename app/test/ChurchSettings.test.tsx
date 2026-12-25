@@ -69,6 +69,29 @@ beforeEach(() => {
   reload.mockClear();
 });
 
+const LOADING_SCREENS = { selection: { kind: "PRESET", preset: "PASCHA" }, screens: [] };
+
+describe("The loading screen section", () => {
+  it.each([false, true])(
+    "is there for every administrator (super admin: %s)",
+    async (superAdmin) => {
+      meState.isSuperAdmin = superAdmin;
+      apiMock.mockImplementation((path: string) => {
+        if (path === "/organizations/current/loading-screens") {
+          return Promise.resolve(LOADING_SCREENS);
+        }
+        if (path === "/organizations") return Promise.resolve({ organizations: [ORG] });
+        if (path === "/organizations/current") return Promise.resolve(ADDRESS);
+        return Promise.resolve({ friendEmails: [] });
+      });
+      renderWithProviders(<ChurchSettings />);
+      expect(await screen.findByText("Pascha", { selector: "strong" })).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Choose loading screen" }));
+      expect(screen.getByRole("dialog", { name: "Loading screen" })).toBeInTheDocument();
+    }
+  );
+});
+
 describe("Church Settings for an administrator", () => {
   beforeEach(() => {
     meState.isSuperAdmin = false;
