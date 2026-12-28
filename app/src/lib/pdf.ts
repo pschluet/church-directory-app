@@ -7,10 +7,13 @@
  * an installed app on an iPhone runs whatever iOS that phone has.
  *
  * Each page is drawn `width` CSS pixels wide, at up to twice that in device
- * pixels, and appended to `container` in order.
+ * pixels, and appended to `container` in order. A canvas is only a picture, so
+ * the page's links are laid over it as real ones.
  */
 
 type PdfJs = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
+type PdfDocument = Awaited<ReturnType<PdfJs["getDocument"]>["promise"]>;
+type PdfPage = Awaited<ReturnType<PdfDocument["getPage"]>>;
 
 /** How long opening a document may take before the worker is presumed dead. */
 export const OPEN_TIMEOUT_MS = 10_000;
@@ -97,10 +100,19 @@ async function draw(
       canvas.className = "block w-full bg-white shadow";
       canvas.setAttribute("aria-label", `Page ${number} of ${pdf.numPages}`);
       canvas.setAttribute("role", "img");
-      container.append(canvas);
+      const sheet = document.createElement("div");
+      sheet.className = "relative";
+      sheet.append(canvas);
+      container.append(sheet);
       await page.render({ canvas, viewport }).promise;
       // Shown as soon as there is a page to look at, not after the last one.
       if (number === 1) onFirstPage();
+      try {
+        await addLinks(pdf, page, sheet, container);
+      } catch (error) {
+        // The page itself is drawn: better without its links than not at all.
+        if (!signal.aborted) console.error(`Could not add the links on page ${number}`, error);
+      }
     }
     return pdf.numPages;
   } catch (error) {
@@ -108,5 +120,87 @@ async function draw(
     throw error;
   } finally {
     signal.removeEventListener("abort", destroy);
+  }
+}
+
+/** The parts of a pdf.js link annotation used here; pdf.js types them as `any`. */
+interface LinkAnnotation {
+  subtype: string;
+  /** Left, bottom, right and top, in the PDF's own units. */
+  rect: number[];
+  /**
+   * Only set for an absolute http(s), ftp, mailto or tel address: pdf.js drops
+   * the rest, so a `javascript:` link in a file never gets this far.
+   */
+  url?: string;
+  /** A place in this same document, or the name of one. */
+  dest?: string | unknown[] | null;
+}
+
+/**
+ * Lays a page's links over its canvas, placed in percentages so they stay put
+ * when the canvas is scaled.
+ *
+ * On a phone a line of a letter-size page is only some 7 pixels tall, so each
+ * link reaches a little past its text (the `before:`). That reach sits beneath
+ * every link's own box, so where links are stacked closely, a tap right on one
+ * never opens its neighbour.
+ */
+async function addLinks(
+  pdf: PdfDocument,
+  page: PdfPage,
+  sheet: HTMLElement,
+  container: HTMLElement
+): Promise<void> {
+  const annotations: LinkAnnotation[] = await page.getAnnotations();
+  const viewport = page.getViewport({ scale: 1 });
+  const layer = document.createElement("div");
+  layer.className = "pointer-events-none absolute inset-0 isolate overflow-hidden";
+  sheet.append(layer);
+
+  for (const { subtype, rect, url, dest } of annotations) {
+    if (subtype !== "Link") continue;
+    let link: HTMLElement;
+    if (url) {
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.target = "_blank";
+      anchor.rel = "noopener noreferrer";
+      anchor.setAttribute("aria-label", url);
+      link = anchor;
+    } else {
+      const index = dest ? await destinationPage(pdf, dest) : null;
+      if (index === null) continue;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.setAttribute("aria-label", `Go to page ${index + 1}`);
+      button.addEventListener("click", () => container.children[index]?.scrollIntoView());
+      link = button;
+    }
+
+    const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = rect;
+    // Two opposite corners; which is which depends on the page's rotation.
+    const [ax, ay] = viewport.convertToViewportPoint(x1, y1) as [number, number];
+    const [bx, by] = viewport.convertToViewportPoint(x2, y2) as [number, number];
+    link.style.left = `${(Math.min(ax, bx) / viewport.width) * 100}%`;
+    link.style.top = `${(Math.min(ay, by) / viewport.height) * 100}%`;
+    link.style.width = `${(Math.abs(bx - ax) / viewport.width) * 100}%`;
+    link.style.height = `${(Math.abs(by - ay) / viewport.height) * 100}%`;
+    link.className =
+      "pointer-events-auto absolute cursor-pointer rounded-xs before:absolute before:-inset-2 before:-z-10 hover:bg-accent/15 focus-visible:outline-2 focus-visible:outline-accent";
+    layer.append(link);
+  }
+}
+
+/** The index of the page a link within the document leads to, if it has one. */
+async function destinationPage(pdf: PdfDocument, dest: string | unknown[]): Promise<number | null> {
+  try {
+    const target = (typeof dest === "string" ? await pdf.getDestination(dest) : dest)?.[0];
+    if (typeof target === "number") return target;
+    if (!target) return null;
+    return await pdf.getPageIndex(target as Parameters<PdfDocument["getPageIndex"]>[0]);
+  } catch {
+    // It points nowhere; the page's other links still work.
+    return null;
   }
 }
