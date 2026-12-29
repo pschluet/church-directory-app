@@ -216,7 +216,7 @@ function SignupPage({
             signup={signup}
             groupId={groupId}
             postId={post.id}
-            canSignUp={group.canReact}
+            canSignUp={group.canParticipate}
             onChanged={onChanged}
             page
           />

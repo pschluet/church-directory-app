@@ -25,6 +25,7 @@ There are 3 types of groups:
   - Restrict posting to admins only
   - Restrict who can send invites
   - Restrict who can reply to posts
+  - Restrict emoji reactions to admins only (off by default)
   - Promote or demote other admins
   - Change the group's visibility (subject to the conversion rules above)
   - Archive the group
@@ -76,7 +77,7 @@ For a Private group, non-members see the title, description, image, and a member
 - **Reactions.** Members can react to any message, reply or event with an emoji, as in Slack:
   - Reactions show as small pills under the message, each with its emoji and a count. The ones you've added are highlighted; clicking a pill adds your reaction or, if it's already yours, takes it back. Hovering a pill names everyone who reacted ("You (click to remove), Ann Lee, and Bo Park reacted with :fire:"); on a touch screen, a long press on a pill lists them, with a tab per emoji.
   - The hover toolbar (and, on a touch screen, the long-press drawer) offers a few quick reactions — the ones the person has used most — and a full picker with search, categories and skin tones. The message bar has the same picker for putting an emoji in the text. A message that is only emoji (up to 23) is shown large.
-  - Anyone who can post or reply in the group can react, even when posting or replies are restricted for others, but not in an archived group. A parish admin looking into a Private or Secret group they haven't joined can see reactions but not add them.
+  - Any member can react, even where only admins can post and reply, unless a group admin has restricted reactions to admins only. While that is on, reactions already there stay visible but other members can't add or remove any. Nobody can react in an archived group. A parish admin looking into a Private or Secret group they haven't joined can see reactions but not add them.
   - A message can carry at most 20 different emoji. A deleted message shows no reactions.
   - Reactions don't send notifications and don't count as unread activity, though they do appear live on an open page.
 - A group's page has three tabs: Messages, Files, and Events. The Files and Events tabs are automatically populated from what's been posted in Messages, so members don't have to scroll back through the conversation to find a shared file or an upcoming event.
@@ -97,7 +98,7 @@ For a Private group, non-members see the title, description, image, and a member
   - The person starting the poll chooses whether people can pick one option or several.
   - Members vote by tapping an option. On a one-option poll, tapping a different option moves the vote and tapping your own choice again takes it back; on a several-options poll each option toggles on its own.
   - Results are always visible to everyone who can see the poll: each option shows a bar and the share of voters who picked it, and the results change live as people vote. Votes are not anonymous — "N people voted" opens who picked what.
-  - Who can vote follows the rule for reactions: anyone who can post or reply, but not in an archived group, and not a parish admin looking into a group they haven't joined.
+  - Any member can vote, even where only admins can post, reply or react, but not in an archived group, and not a parish admin looking into a group they haven't joined.
   - A poll cannot be edited once posted, since changing an option would change what people voted for. It can be deleted, which leaves a "Poll deleted" placeholder.
 
 # Reporting & Moderation

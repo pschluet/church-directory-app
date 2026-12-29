@@ -138,6 +138,7 @@ function group(overrides: Partial<GroupDto> = {}): GroupDto {
     postingRestricted: false,
     invitesRestricted: false,
     repliesRestricted: false,
+    reactionsRestricted: false,
     createdByPersonId: null,
     createdByName: null,
     createdAt: "2026-01-01T00:00:00Z",
@@ -150,6 +151,7 @@ function group(overrides: Partial<GroupDto> = {}): GroupDto {
     canReply: true,
     canLeave: true,
     canRemoveMembers: true,
+    canParticipate: true,
     canReact: true,
     canModerate: false,
     canConvertVisibility: [],
@@ -1599,6 +1601,38 @@ describe("GroupDetail", () => {
     });
   });
 
+  describe("admin-only switches", () => {
+    it("shows whether reactions are kept to admins, and saves a change", async () => {
+      stub({ group: group({ canModerate: true, myRole: "ADMIN", repliesRestricted: true }) });
+      renderPage();
+      await userEvent.click(await screen.findByRole("button", { name: /3 members/ }));
+      const box = await screen.findByRole("checkbox", {
+        name: "Only admins can post emoji reactions",
+      });
+      expect(box).not.toBeChecked();
+      await userEvent.click(box);
+      await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
+      expect(apiMock).toHaveBeenCalledWith("/groups/g1/settings", {
+        method: "POST",
+        body: {
+          postingRestricted: false,
+          invitesRestricted: false,
+          repliesRestricted: true,
+          reactionsRestricted: true,
+        },
+      });
+    });
+
+    it("starts checked when reactions are already kept to admins", async () => {
+      stub({ group: group({ canModerate: true, myRole: "ADMIN", reactionsRestricted: true }) });
+      renderPage();
+      await userEvent.click(await screen.findByRole("button", { name: /3 members/ }));
+      expect(
+        await screen.findByRole("checkbox", { name: "Only admins can post emoji reactions" })
+      ).toBeChecked();
+    });
+  });
+
   describe("deleting the group", () => {
     it("drops it from the cached groups list so the groups page does not show it", async () => {
       adminState.isAdmin = true;
@@ -2469,10 +2503,20 @@ describe("GroupDetail", () => {
     });
 
     it("shows the results but no voting to someone who cannot take part", async () => {
-      stub({ group: group({ canReact: false }), pages: [{ posts: [poll()], nextCursor: null }] });
+      stub({
+        group: group({ canParticipate: false, canReact: false }),
+        pages: [{ posts: [poll()], nextCursor: null }],
+      });
       renderPage();
       expect(await screen.findByRole("button", { name: /^Pizza,/ })).toBeDisabled();
       expect(screen.queryByText("Tap an option to vote")).not.toBeInTheDocument();
+    });
+
+    it("still takes votes from someone who cannot react", async () => {
+      stub({ group: group({ canReact: false }), pages: [{ posts: [poll()], nextCursor: null }] });
+      renderPage();
+      expect(await screen.findByRole("button", { name: /^Pizza,/ })).toBeEnabled();
+      expect(screen.queryByRole("button", { name: "Add reaction" })).toBeNull();
     });
 
     it("leaves a placeholder for a deleted poll", async () => {
@@ -2876,7 +2920,13 @@ describe("GroupDetail", () => {
   });
 
   describe("joining", () => {
-    const outsider = { myRole: null, canPost: false, canReply: false, canReact: false };
+    const outsider = {
+      myRole: null,
+      canPost: false,
+      canReply: false,
+      canParticipate: false,
+      canReact: false,
+    };
 
     it("puts Join where the message bar would be for a public group", async () => {
       stub({ group: group(outsider) });
@@ -3518,6 +3568,14 @@ describe("GroupDetail", () => {
         within(replyRow).getByRole("button", { name: "2 people reacted with 🔥" })
       );
       await waitFor(() => expect(sent(reactionPath(reply.id, FIRE), "PUT")).toBe(true));
+    });
+
+    it("lets you react where you cannot post or reply", async () => {
+      const p = post({ body: "Hello there" });
+      stub({ ...feed(p), group: group({ canPost: false, canReply: false }) });
+      renderPage();
+      const row = (await screen.findByText("Hello there")).closest("li")!;
+      expect(within(row).getByRole("button", { name: "Add reaction" })).toBeInTheDocument();
     });
 
     it("lets you only look when you cannot react", async () => {

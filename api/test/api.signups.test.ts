@@ -133,6 +133,21 @@ describe.skipIf(!hasDb)("sign-ups", () => {
     expect(full.body.error).toBe("That slot is full");
   });
 
+  it("takes a member's entry even where only admins can post, reply and react", async () => {
+    const post = await createSignup();
+    await as(organizer).call("POST", `/api/groups/${groupId}/settings`, {
+      postingRestricted: true,
+      invitesRestricted: true,
+      repliesRestricted: true,
+      reactionsRestricted: true,
+    });
+    const res = await as(member).call("POST", entries(post.id), {
+      slotId: post.signup.slots[0].id,
+      note: "Lasagna",
+    });
+    expect(res.status).toBe(200);
+  });
+
   it("requires the note when the sign-up says so, and drops it when it asks for none", async () => {
     const post = await createSignup();
     const missing = await as(member).call("POST", entries(post.id), {
