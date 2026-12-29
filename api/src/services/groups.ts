@@ -37,6 +37,7 @@ export interface GroupRow {
   posting_restricted: boolean;
   invites_restricted: boolean;
   replies_restricted: boolean;
+  reactions_restricted: boolean;
   parish_wide: boolean;
   archived_at: Date | string | null;
   created_by_person_id: string | null;
@@ -46,7 +47,7 @@ export interface GroupRow {
 
 export const GROUP_COLUMNS = `
   g.id, g.organization_id, g.title, g.description, g.visibility, g.posting_restricted, g.invites_restricted,
-  g.replies_restricted, g.parish_wide, g.archived_at, g.created_by_person_id, g.created_at, g.updated_at
+  g.replies_restricted, g.reactions_restricted, g.parish_wide, g.archived_at, g.created_by_person_id, g.created_at, g.updated_at
 `;
 
 export async function loadGroupRow(
@@ -166,10 +167,13 @@ export interface GroupAccess {
   canPost: boolean;
   canReply: boolean;
   /**
-   * Emoji reactions. Anyone who can post or reply, but not a parish admin only
-   * looking in (`viewingAsAdmin`): that view is read-only, and a reaction would
-   * put their name in front of a group that never admitted them.
+   * Voting in polls and filling in sign-ups. Any member, whatever the group
+   * restricts to its admins, but not a parish admin only looking in
+   * (`viewingAsAdmin`): that view is read-only, and a vote would put their name
+   * in front of a group that never admitted them.
    */
+  canParticipate: boolean;
+  /** Emoji reactions: as `canParticipate`, unless the group keeps them to its admins. */
   canReact: boolean;
   canInvite: boolean;
   /** Group-admin powers: delete any post, remove members, restrict, promote, archive. */
@@ -208,6 +212,7 @@ export function groupAccess(
     !isArchived &&
     canReadContent &&
     (isAdminRole || (effectiveRole === "MEMBER" && !group.replies_restricted));
+  const canParticipate = !isArchived && canReadContent && effectiveRole !== null && !viewingAsAdmin;
   // Everyone in a parish-wide group is already in, so there is no one to add.
   const canInvite =
     !isArchived &&
@@ -224,7 +229,8 @@ export function groupAccess(
     canReadContent,
     canPost,
     canReply,
-    canReact: (canPost || canReply) && !viewingAsAdmin,
+    canParticipate,
+    canReact: canParticipate && (isAdminRole || !group.reactions_restricted),
     canInvite,
     canModerate: isAdminRole,
     // A parish-wide group stays public for as long as it is parish wide.
@@ -271,6 +277,12 @@ export function assertCanPost(access: GroupAccess): void {
 export function assertCanReply(access: GroupAccess): void {
   if (!access.canReply) {
     throw new HTTPException(403, { message: "You cannot reply in this group" });
+  }
+}
+
+export function assertCanParticipate(access: GroupAccess): void {
+  if (!access.canParticipate) {
+    throw new HTTPException(403, { message: "You cannot take part in this group" });
   }
 }
 

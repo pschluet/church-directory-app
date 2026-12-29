@@ -2116,23 +2116,61 @@ describe.skipIf(!hasDb)("groups", () => {
       expect((await as(member).call("PUT", path(groupId, postId, FIRE))).status).toBe(403);
     });
 
-    it("follows posting and reply restrictions: either one is enough", async () => {
-      const { groupId, postId } = await setup();
-      const restrict = (postingRestricted: boolean, repliesRestricted: boolean) =>
-        as(creator).call("POST", `/api/groups/${groupId}/settings`, {
-          postingRestricted,
-          invitesRestricted: false,
-          repliesRestricted,
-        });
+    const settings = (u: CreatedUser, groupId: string, overrides: object = {}) =>
+      as(u).call("POST", `/api/groups/${groupId}/settings`, {
+        postingRestricted: false,
+        invitesRestricted: false,
+        repliesRestricted: false,
+        ...overrides,
+      });
 
-      await restrict(true, false);
+    it("does not depend on being able to post or reply", async () => {
+      const { groupId, postId } = await setup();
+      await settings(creator, groupId, { postingRestricted: true, repliesRestricted: true });
+      expect((await as(member).call("GET", `/api/groups/${groupId}`)).body).toMatchObject({
+        canPost: false,
+        canReply: false,
+        canParticipate: true,
+        canReact: true,
+        reactionsRestricted: false,
+      });
       expect((await as(member).call("PUT", path(groupId, postId, FIRE))).status).toBe(200);
-      await restrict(false, true);
-      expect((await as(member).call("PUT", path(groupId, postId, THUMBS))).status).toBe(200);
-      await restrict(true, true);
-      expect((await as(member).call("PUT", path(groupId, postId, "🙏"))).status).toBe(403);
-      // A group admin is never restricted.
-      expect((await as(creator).call("PUT", path(groupId, postId, "🙏"))).status).toBe(200);
+      expect((await as(member).call("DELETE", path(groupId, postId, FIRE))).status).toBe(200);
+    });
+
+    it("can be kept to the group's admins, leaving what is there in place", async () => {
+      const { groupId, postId } = await setup();
+      await as(member).call("PUT", path(groupId, postId, FIRE));
+      expect((await settings(creator, groupId, { reactionsRestricted: true })).status).toBe(204);
+
+      expect((await as(member).call("GET", `/api/groups/${groupId}`)).body).toMatchObject({
+        canPost: true,
+        canParticipate: true,
+        canReact: false,
+        reactionsRestricted: true,
+      });
+      expect((await as(member).call("PUT", path(groupId, postId, THUMBS))).status).toBe(403);
+      expect((await as(member).call("DELETE", path(groupId, postId, FIRE))).status).toBe(403);
+      const seen = await as(member).call("GET", `/api/groups/${groupId}/posts/${postId}`);
+      expect(seen.body.reactions).toHaveLength(1);
+      expect((await as(creator).call("PUT", path(groupId, postId, THUMBS))).status).toBe(200);
+    });
+
+    it("stays as it is when the settings are saved without it", async () => {
+      const { groupId } = await setup();
+      const restricted = async () =>
+        (await as(creator).call("GET", `/api/groups/${groupId}`)).body.reactionsRestricted;
+      expect(await restricted()).toBe(false);
+      await settings(creator, groupId, { reactionsRestricted: true });
+      await settings(creator, groupId);
+      expect(await restricted()).toBe(true);
+      await settings(creator, groupId, { reactionsRestricted: false });
+      expect(await restricted()).toBe(false);
+    });
+
+    it("is not a member's to restrict", async () => {
+      const { groupId } = await setup();
+      expect((await settings(member, groupId, { reactionsRestricted: true })).status).toBe(403);
     });
 
     it("moves the group's activity stamp on add and on remove, so open pages refresh", async () => {
@@ -2213,6 +2251,20 @@ describe.skipIf(!hasDb)("groups", () => {
           ["Sushi", 0, false],
         ]
       );
+    });
+
+    it("takes a member's vote even where only admins can post, reply and react", async () => {
+      const { groupId, postId, options } = await setup();
+      await as(creator).call("POST", `/api/groups/${groupId}/settings`, {
+        postingRestricted: true,
+        invitesRestricted: true,
+        repliesRestricted: true,
+        reactionsRestricted: true,
+      });
+      const res = await vote(member, groupId, postId, [options[0]!.id]);
+      expect(res.status).toBe(200);
+      expect(res.body.poll.voterCount).toBe(1);
+      expect((await vote(outsider, groupId, postId, [options[0]!.id])).status).toBe(403);
     });
 
     it("refuses a poll with too few options, duplicate options, or as a reply", async () => {

@@ -495,6 +495,7 @@ export function GroupDetail() {
         <EventsTab
           groupId={groupId}
           members={group.members}
+          canParticipate={group.canParticipate}
           canReact={group.canReact}
           now={now}
           onReport={setReporting}
@@ -505,6 +506,7 @@ export function GroupDetail() {
         <SignupsTab
           groupId={groupId}
           members={group.members}
+          canParticipate={group.canParticipate}
           canReact={group.canReact}
           now={now}
           onReport={setReporting}
@@ -1391,6 +1393,7 @@ function MessagesTab({
                     onChanged={onChanged}
                     onMediaLoad={onMediaLoad}
                     canReply={group.canReply}
+                    canParticipate={group.canParticipate}
                     canReact={group.canReact}
                     onEdit={setEditing}
                     editingId={editing?.id ?? null}
@@ -1637,6 +1640,7 @@ function ThreadView({
             onReport={onReport}
             onChanged={onChanged}
             onMediaLoad={onMediaLoad}
+            canParticipate={group.canParticipate}
             canReact={group.canReact}
             onEdit={setEditing}
             editingId={editing?.id ?? null}
@@ -1797,6 +1801,7 @@ export function ReplyList({
             onReport={onReport}
             onChanged={onChanged}
             onMediaLoad={onMediaLoad}
+            canParticipate={group.canParticipate}
             canReact={group.canReact}
             onEdit={onEdit}
             editingId={editingId}
@@ -1891,6 +1896,7 @@ export function ChatRow({
   onChanged,
   onMediaLoad,
   canReply = false,
+  canParticipate = false,
   canReact = false,
   isReply = false,
   variant = "row",
@@ -1906,6 +1912,8 @@ export function ChatRow({
   canReply?: boolean;
   /** Whether the caller may add reactions here; offers the emoji toolbar, quick reactions and picker. */
   canReact?: boolean;
+  /** Whether the caller may vote in a poll or fill in a sign-up here. */
+  canParticipate?: boolean;
   /**
    * `root` is the message a thread page is about: a card, with no thread controls
    * of its own. `card` is an event on the Events tab: just the event's card, with
@@ -2218,7 +2226,7 @@ export function ChatRow({
                 signup={post.signup}
                 groupId={groupId}
                 postId={post.id}
-                canSignUp={canReact}
+                canSignUp={canParticipate}
                 onChanged={onChanged}
                 wide={isCard}
               />
@@ -2228,7 +2236,7 @@ export function ChatRow({
                 poll={post.poll}
                 groupId={groupId}
                 postId={post.id}
-                canVote={canReact}
+                canVote={canParticipate}
                 onChanged={onChanged}
                 wide={isCard}
               />
@@ -4637,6 +4645,7 @@ function FilesTab({ groupId }: { groupId: string }) {
 function EventsTab({
   groupId,
   members,
+  canParticipate,
   canReact,
   now,
   onReport,
@@ -4649,6 +4658,7 @@ function EventsTab({
    * silently strip every mention from any event edited from this tab.
    */
   members: GroupMemberDto[];
+  canParticipate: boolean;
   canReact: boolean;
   now: Date;
   onReport: (post: GroupPostDto) => void;
@@ -4694,6 +4704,7 @@ function EventsTab({
             now={now}
             onReport={onReport}
             onChanged={onChanged}
+            canParticipate={canParticipate}
             canReact={canReact}
             isReply
             variant="card"
@@ -4718,6 +4729,7 @@ function EventsTab({
 function SignupsTab({
   groupId,
   members,
+  canParticipate,
   canReact,
   now,
   onReport,
@@ -4725,6 +4737,7 @@ function SignupsTab({
 }: {
   groupId: string;
   members: GroupMemberDto[];
+  canParticipate: boolean;
   canReact: boolean;
   now: Date;
   onReport: (post: GroupPostDto) => void;
@@ -4772,6 +4785,7 @@ function SignupsTab({
             now={now}
             onReport={onReport}
             onChanged={changed}
+            canParticipate={canParticipate}
             canReact={canReact}
             isReply
             variant="card"
@@ -5124,6 +5138,7 @@ function AdminSettingsPanel({
   const [postingRestricted, setPostingRestricted] = useState(group.postingRestricted);
   const [invitesRestricted, setInvitesRestricted] = useState(group.invitesRestricted);
   const [repliesRestricted, setRepliesRestricted] = useState(group.repliesRestricted);
+  const [reactionsRestricted, setReactionsRestricted] = useState(group.reactionsRestricted);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmParishWide, setConfirmParishWide] = useState(false);
@@ -5152,7 +5167,7 @@ function AdminSettingsPanel({
     mutationFn: () =>
       api(`/groups/${groupId}/settings`, {
         method: "POST",
-        body: { postingRestricted, invitesRestricted, repliesRestricted },
+        body: { postingRestricted, invitesRestricted, repliesRestricted, reactionsRestricted },
       }),
     onSuccess: () => void onChanged(),
   });
@@ -5251,6 +5266,14 @@ function AdminSettingsPanel({
             onChange={(event) => setRepliesRestricted(event.target.checked)}
           />
           Only admins can reply
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={reactionsRestricted}
+            onChange={(event) => setReactionsRestricted(event.target.checked)}
+          />
+          Only admins can post emoji reactions
         </label>
         <label className="flex items-center gap-2 text-sm">
           <input

@@ -19,6 +19,7 @@ import {
   assertCanInvite,
   assertCanModerate,
   assertCanPost,
+  assertCanParticipate,
   assertCanReact,
   assertCanReadGroup,
   assertCanReadGroupContent,
@@ -390,6 +391,7 @@ routes.get("/:id", async (c) => {
     postingRestricted: group.posting_restricted,
     invitesRestricted: group.invites_restricted,
     repliesRestricted: group.replies_restricted,
+    reactionsRestricted: group.reactions_restricted,
     parishWide: group.parish_wide,
     createdByPersonId: group.created_by_person_id,
     createdByName: creator
@@ -405,6 +407,7 @@ routes.get("/:id", async (c) => {
     canReply: access.canReply,
     canLeave: access.canLeave,
     canRemoveMembers: access.canRemoveMembers,
+    canParticipate: access.canParticipate,
     canReact: access.canReact,
     canModerate: access.canModerate,
     canConvertVisibility: access.canConvertTo,
@@ -527,9 +530,16 @@ routes.post("/:id/settings", async (c) => {
 
   await db.query(
     `update groups
-        set posting_restricted = $2, invites_restricted = $3, replies_restricted = $4
+        set posting_restricted = $2, invites_restricted = $3, replies_restricted = $4,
+            reactions_restricted = coalesce($5, reactions_restricted)
       where id = $1`,
-    [id, payload.postingRestricted, payload.invitesRestricted, payload.repliesRestricted]
+    [
+      id,
+      payload.postingRestricted,
+      payload.invitesRestricted,
+      payload.repliesRestricted,
+      payload.reactionsRestricted ?? null,
+    ]
   );
   await audit(db, caller, {
     action: "group.update",
@@ -1810,8 +1820,8 @@ routes.delete("/:id/posts/:postId/rsvp", async (c) => {
  * Casting, changing or taking back a vote. The body is the caller's whole
  * ballot, which replaces whatever they had in one transaction -- that is what
  * holds a single-choice poll to one vote each (see V31__group_polls.sql).
- * Gated like a reaction: anyone who can post or reply may vote, which rules out
- * an archived group and a parish admin looking into a group they are not in.
+ * Any member may vote, whatever the group restricts to its admins; that rules
+ * out an archived group and a parish admin looking into a group they are not in.
  */
 routes.put("/:id/posts/:postId/vote", async (c) => {
   const caller = c.get("caller");
@@ -1824,7 +1834,7 @@ routes.put("/:id/posts/:postId/vote", async (c) => {
   const group = await loadGroupRow(db, id, organizationId);
   const access = await loadAccess(db, caller, group);
   assertCanReadGroupContent(access);
-  assertCanReact(access);
+  assertCanParticipate(access);
 
   const row = await loadGroupPostRow(db, caller.appUserId, postId, id);
   if (row?.kind !== "POLL") throw new HTTPException(404, { message: "Poll not found" });
@@ -1975,14 +1985,14 @@ async function signupEntryContext(c: Context<AppEnv>) {
 }
 
 /**
- * Whether the caller may write entries at all: anyone who can react, or -- so
+ * Whether the caller may write entries at all: any member, or -- so
  * a parish admin looking in can still fill in a sign-up for someone -- anyone
  * who can manage it, as long as the group is not archived.
  */
 function assertCanWriteEntries(ctx: Awaited<ReturnType<typeof signupEntryContext>>): void {
-  if (ctx.access.canReact) return;
+  if (ctx.access.canParticipate) return;
   if (ctx.canManage && !ctx.group.archived_at) return;
-  assertCanReact(ctx.access);
+  assertCanParticipate(ctx.access);
 }
 
 async function signupResponse(

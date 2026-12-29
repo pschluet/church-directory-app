@@ -1319,11 +1319,13 @@ export const groupFeedbackChannelSchema = z.object({ enabled: z.boolean() });
 export const groupVisibilityChangeSchema = z.object({ visibility: groupVisibilitySchema });
 export type GroupVisibilityChange = z.infer<typeof groupVisibilityChangeSchema>;
 
-/** The three admin-only posting/inviting/replying toggles, sent together. */
+/** The admin-only posting/inviting/replying/reacting toggles, sent together. */
 export const groupSettingsSchema = z.object({
   postingRestricted: z.boolean(),
   invitesRestricted: z.boolean(),
   repliesRestricted: z.boolean(),
+  /** Left as it is when absent: a page loaded before this existed does not send it. */
+  reactionsRestricted: z.boolean().optional(),
 });
 export type GroupSettings = z.infer<typeof groupSettingsSchema>;
 
@@ -1731,6 +1733,7 @@ export interface GroupDto extends GroupSummaryDto {
   postingRestricted: boolean;
   invitesRestricted: boolean;
   repliesRestricted: boolean;
+  reactionsRestricted: boolean;
   createdByPersonId: string | null;
   createdByName: string | null;
   createdAt: string;
@@ -1753,6 +1756,8 @@ export interface GroupDto extends GroupSummaryDto {
   canLeave: boolean;
   /** False in a parish-wide group, which nobody is removed from. */
   canRemoveMembers: boolean;
+  /** May vote in polls and fill in sign-ups. */
+  canParticipate: boolean;
   /** May add or remove the caller's own emoji reactions. */
   canReact: boolean;
   canModerate: boolean;
