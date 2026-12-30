@@ -61,6 +61,7 @@ import { useMe } from "../context/MeContext";
 import { EnvelopeIcon, FriendsListBadge } from "../components/FriendsListBadge";
 import { Avatar } from "../components/Avatar";
 import { LinkifiedText } from "../components/LinkifiedText";
+import { TextLink } from "../components/TextLink";
 import { LocationAutocomplete } from "../components/AddressAutocomplete";
 import { Link } from "../components/nav";
 import { EventLocationLink } from "../components/EventLocationLink";
@@ -2669,15 +2670,9 @@ function RichText({
         default:
           // A link: the only kind left.
           return (
-            <a
-              key={k}
-              href={node.href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-accent underline"
-            >
+            <TextLink key={k} href={node.href}>
               {children}
-            </a>
+            </TextLink>
           );
       }
     });
