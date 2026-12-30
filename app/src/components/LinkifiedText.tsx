@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { splitLinks } from "@shared";
+import { TextLink } from "./TextLink";
 
 /**
  * Plain text with any bare web address turned into a link, for text typed into
@@ -20,15 +21,9 @@ export function LinkifiedText({ text }: { text: string }) {
     }
     offset += run.url.length;
     return (
-      <a
-        key={key}
-        href={run.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="text-accent underline"
-      >
+      <TextLink key={key} href={run.url}>
         {run.url}
-      </a>
+      </TextLink>
     );
   });
   return <>{out}</>;

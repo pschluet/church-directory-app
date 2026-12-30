@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { createMemoryRouter, RouterProvider } from "react-router";
 import { LinkifiedText } from "../src/components/LinkifiedText";
 
 function renderText(text: string) {
@@ -60,5 +61,19 @@ describe("LinkifiedText", () => {
   it("never links anything but http(s)", () => {
     renderText("javascript:alert(1) ftp://example.org https://");
     expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("opens one of the app's own pages in place, not in a new tab", async () => {
+    const url = `${window.location.origin}/groups/g1/threads/p1?message=p2`;
+    const router = createMemoryRouter([
+      { path: "/", element: <LinkifiedText text={`See ${url}.`} /> },
+      { path: "/groups/:id/threads/:postId", element: <p>The thread</p> },
+    ]);
+    render(<RouterProvider router={router} />);
+    const link = screen.getByRole("link", { name: url });
+    expect(link).not.toHaveAttribute("target");
+    fireEvent.click(link);
+    expect(await screen.findByText("The thread")).toBeInTheDocument();
+    expect(router.state.location.search).toBe("?message=p2");
   });
 });
